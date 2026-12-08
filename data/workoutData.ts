@@ -41,7 +41,7 @@ export const workoutData: WorkoutDay[] = [
         type: "warmup",
         reps_or_time: "10 reps",
         target_muscle: "Spine",
-        description: "Spinal flexion and extension.",
+        description: "Start on hands and knees. Slowly round your back and tuck your chin, then lift your chest and let your back dip gently.",
         image: "/images/back/cat-cow.png",
       },
       {
@@ -586,7 +586,7 @@ export const workoutData: WorkoutDay[] = [
         type: "stretch",
         reps_or_time: "30 sec each side",
         target_muscle: "Forearms",
-        description: "Pull fingers back.",
+        description: "Extend one arm with your palm facing forward and fingers up. Use your other hand to gently draw your palm toward you.",
         image: "/images/biceps/wrist-flexor-stretch.png",
       },
       {
@@ -595,7 +595,7 @@ export const workoutData: WorkoutDay[] = [
         type: "stretch",
         reps_or_time: "30 sec each side",
         target_muscle: "Forearms",
-        description: "Push hand down.",
+        description: "Extend one arm with the palm down. Bend your wrist so the fingers point to the floor and use your other hand to gently guide the stretch.",
         image: "/images/biceps/wrist-extensor-stretch.png",
       },
       {

@@ -1,634 +1,296 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronRight, Pause, Play, Timer } from "lucide-react";
 import NoSleep from "nosleep.js";
-import { Play, Pause, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { ACTIVE_TIMER_KEY, HISTORY_PREFIX, formatClock, makePhases, makeRecord, phaseAt, readSession, remainingMs, type IntervalRecord, type TimerSession } from "./intervalTimer";
 
-interface Phase {
-  name: string;
-  speed: string;
-  duration: number;
+const ALERT_KEY = "rashi-fit:interval-alerts";
+const card = "rounded-3xl border border-white/10 bg-[#151a20] p-5";
+const primary = "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-orange-400 px-4 py-3 font-bold text-[#1a1410] hover:bg-orange-300";
+const secondary = "inline-flex min-h-12 items-center justify-center rounded-2xl border border-white/20 px-4 py-3 font-semibold text-slate-200";
+const accents = { warm: "text-amber-300", run: "text-orange-300", recovery: "text-cyan-300", cool: "text-violet-300" };
+
+function loadHistory(): IntervalRecord[] {
+  const results: IntervalRecord[] = [];
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith(HISTORY_PREFIX)) continue;
+    try {
+      const entry = JSON.parse(localStorage.getItem(key) || "null");
+      if (entry && typeof entry.id === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && Number.isFinite(entry.completedAt) && Number.isFinite(entry.durationSeconds)) results.push(entry);
+    } catch { /* Ignore individual entries that cannot be read. */ }
+  }
+  return results.sort((a, b) => b.completedAt - a.completedAt);
 }
 
-type ScreenWakeLockSentinel = {
-  release: () => Promise<void>;
-};
-
-type NavigatorWithWakeLock = Navigator & {
-  wakeLock?: {
-    request: (type: "screen") => Promise<ScreenWakeLockSentinel>;
-  };
-};
-
-interface PhaseTheme {
-  cardBorder: string;
-  cardShadow: string;
-  nameColor: string;
-  statusColor: string;
-  timerColor: string;
-  barFill: string;
-  bannerBg: string;
-  bannerShadow: string;
-  bannerText: string;
-  screenBg: string;
-  pipActive: string;
-  upNextBorder: string;
-}
-
-const THEMES: Record<"warm" | "run" | "recovery" | "cool", PhaseTheme> = {
-  warm: {
-    cardBorder: "border-amber-500/70",
-    cardShadow:
-      "shadow-[0_0_0_1px_rgba(251,191,36,0.15),_0_20px_60px_rgba(251,191,36,0.22)]",
-    nameColor: "text-amber-300",
-    statusColor: "text-amber-400/80",
-    timerColor: "text-amber-100",
-    barFill: "bg-gradient-to-r from-amber-500 to-orange-400",
-    bannerBg: "bg-gradient-to-r from-amber-600 to-orange-500",
-    bannerShadow: "shadow-[0_12px_40px_rgba(245,158,11,0.40)]",
-    bannerText: "text-amber-50",
-    screenBg:
-      "bg-[radial-gradient(circle_at_top,_rgba(251,191,36,0.48),_transparent_42%),radial-gradient(circle_at_bottom,_rgba(249,115,22,0.35),_transparent_45%),linear-gradient(to_bottom,_#451a03,_#0f172a)]",
-    pipActive: "bg-amber-400",
-    upNextBorder: "border-l-amber-500/50",
-  },
-  run: {
-    cardBorder: "border-emerald-500/70",
-    cardShadow:
-      "shadow-[0_0_0_1px_rgba(16,185,129,0.18),_0_20px_60px_rgba(16,185,129,0.28)]",
-    nameColor: "text-emerald-300",
-    statusColor: "text-emerald-400/80",
-    timerColor: "text-emerald-100",
-    barFill: "bg-gradient-to-r from-emerald-500 to-teal-400",
-    bannerBg: "bg-gradient-to-r from-emerald-600 to-teal-500",
-    bannerShadow: "shadow-[0_12px_40px_rgba(16,185,129,0.40)]",
-    bannerText: "text-emerald-50",
-    screenBg:
-      "bg-[radial-gradient(circle_at_top,_rgba(16,185,129,0.50),_transparent_42%),radial-gradient(circle_at_bottom,_rgba(20,184,166,0.36),_transparent_45%),linear-gradient(to_bottom,_#064e3b,_#0f172a)]",
-    pipActive: "bg-emerald-400",
-    upNextBorder: "border-l-emerald-500/50",
-  },
-  recovery: {
-    cardBorder: "border-cyan-500/70",
-    cardShadow:
-      "shadow-[0_0_0_1px_rgba(6,182,212,0.15),_0_20px_60px_rgba(6,182,212,0.24)]",
-    nameColor: "text-cyan-300",
-    statusColor: "text-cyan-400/80",
-    timerColor: "text-cyan-100",
-    barFill: "bg-gradient-to-r from-blue-500 to-cyan-400",
-    bannerBg: "bg-gradient-to-r from-blue-600 to-cyan-500",
-    bannerShadow: "shadow-[0_12px_40px_rgba(6,182,212,0.38)]",
-    bannerText: "text-cyan-50",
-    screenBg:
-      "bg-[radial-gradient(circle_at_top,_rgba(6,182,212,0.50),_transparent_42%),radial-gradient(circle_at_bottom,_rgba(59,130,246,0.36),_transparent_45%),linear-gradient(to_bottom,_#082f49,_#0f172a)]",
-    pipActive: "bg-cyan-400",
-    upNextBorder: "border-l-cyan-500/50",
-  },
-  cool: {
-    cardBorder: "border-violet-500/70",
-    cardShadow:
-      "shadow-[0_0_0_1px_rgba(139,92,246,0.15),_0_20px_60px_rgba(139,92,246,0.26)]",
-    nameColor: "text-violet-300",
-    statusColor: "text-violet-400/80",
-    timerColor: "text-violet-100",
-    barFill: "bg-gradient-to-r from-violet-500 to-purple-400",
-    bannerBg: "bg-gradient-to-r from-violet-600 to-purple-500",
-    bannerShadow: "shadow-[0_12px_40px_rgba(139,92,246,0.38)]",
-    bannerText: "text-violet-50",
-    screenBg:
-      "bg-[radial-gradient(circle_at_top,_rgba(139,92,246,0.50),_transparent_42%),radial-gradient(circle_at_bottom,_rgba(168,85,247,0.36),_transparent_45%),linear-gradient(to_bottom,_#4c1d95,_#0f172a)]",
-    pipActive: "bg-violet-400",
-    upNextBorder: "border-l-violet-500/50",
-  },
-};
-
-function getTheme(phaseName: string): PhaseTheme {
-  const n = phaseName.toLowerCase();
-
-  if (n.includes("warm")) return THEMES.warm;
-  if (n.includes("run")) return THEMES.run;
-  if (n.includes("recovery")) return THEMES.recovery;
-
-  return THEMES.cool;
+function historyWeek(now: number, offset: number) {
+  const monday = new Date(now);
+  monday.setHours(12, 0, 0, 0);
+  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7 + offset * 7);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  const dateKey = (date: Date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+  return { monday, sunday, first: dateKey(monday), last: dateKey(sunday) };
 }
 
 export default function Vo2MaxFlow() {
-  const [screen, setScreen] = useState<"setup" | "dash">("setup");
-  const [customMin, setCustomMin] = useState("");
-  const [alertsEnabled, setAlertsEnabled] = useState(true);
-  const [phases, setPhases] = useState<Phase[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(0);
-  const [isActive, setIsActive] = useState(false);
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [minutes, setMinutes] = useState("15");
+  const [session, setSession] = useState<TimerSession | null>(null);
+  const [complete, setComplete] = useState<IntervalRecord | null>(null);
+  const [history, setHistory] = useState<IntervalRecord[]>([]);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [now, setNow] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [alerts, setAlerts] = useState(true);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [inputError, setInputError] = useState("");
+  const audio = useRef<AudioContext | null>(null);
+  const previousPhase = useRef<number | null>(null);
+  const finishedId = useRef<string | null>(null);
+  const durationInput = useRef<HTMLInputElement>(null);
+  const phases = useMemo(() => {
+    const length = session?.minutes ?? Number(minutes);
+    return Number.isInteger(length) && length >= 1 && length <= 240 ? makePhases(length) : [];
+  }, [session?.minutes, minutes]);
+  const secondsLeft = session ? Math.ceil(remainingMs(session, now) / 1000) : 0;
+  const position = session ? phaseAt(phases, session.minutes * 60 - secondsLeft) : null;
+  const phaseIndex = position?.index ?? null;
+  const phase = position ? phases[position.index] : null;
+  const next = position ? phases[position.index + 1] : null;
+  const running = !!session && session.deadline !== null;
+  const rounds = phases.filter(item => item.kind === "run").length;
+  const week = useMemo(() => historyWeek(now, weekOffset), [now, weekOffset]);
+  const weekSessions = !session ? history.filter(entry => entry.date >= week.first && entry.date <= week.last) : [];
 
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const wakeLockRef = useRef<ScreenWakeLockSentinel | null>(null);
-  const noSleepRef = useRef<NoSleep | null>(null);
+  const signal = useCallback(() => {
+    if (!alerts) return;
+    navigator.vibrate?.(150);
+    const context = audio.current;
+    if (!context || context.state !== "running") return;
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    tone.frequency.value = 740;
+    volume.gain.setValueAtTime(0.07, context.currentTime);
+    volume.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.16);
+    tone.connect(volume);
+    volume.connect(context.destination);
+    tone.onended = () => { tone.disconnect(); volume.disconnect(); };
+    tone.start();
+    tone.stop(context.currentTime + 0.17);
+  }, [alerts]);
 
-  const requestWakeLock = async () => {
+  // Mobile audio must be unlocked by a tap. The same context serves all cues.
+  function unlockAudio() {
     try {
-      if (!noSleepRef.current) {
-        noSleepRef.current = new NoSleep();
+      const ctor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (ctor) {
+        audio.current ??= new ctor();
+        void audio.current.resume().catch(() => {});
       }
+    } catch { /* Haptic or visual phase cues remain available. */ }
+  }
+  useEffect(() => () => { void audio.current?.close().catch(() => {}); audio.current = null; }, []);
 
-      noSleepRef.current.enable();
-      console.log("NoSleep fallback enabled");
-    } catch (error) {
-      console.error("NoSleep fallback failed:", error);
-    }
-
+  const finish = useCallback((current: TimerSession) => {
+    if (finishedId.current === current.id || current.deadline === null) return;
+    finishedId.current = current.id;
+    const entry = makeRecord(current, current.deadline);
     try {
-      const nav = navigator as NavigatorWithWakeLock;
-
-      if (!nav.wakeLock) {
-        console.log("Screen Wake Lock API is not supported on this browser.");
-        return;
-      }
-
-      if (!wakeLockRef.current) {
-        wakeLockRef.current = await nav.wakeLock.request("screen");
-        console.log("Screen wake lock enabled");
-      }
-    } catch (error) {
-      console.error("Wake lock failed:", error);
-    }
-  };
-
-  const releaseWakeLock = async () => {
-    try {
-      if (wakeLockRef.current) {
-        await wakeLockRef.current.release();
-        wakeLockRef.current = null;
-        console.log("Screen wake lock released");
-      }
-    } catch (error) {
-      console.error("Wake lock release failed:", error);
-    }
-
-    try {
-      if (noSleepRef.current) {
-        noSleepRef.current.disable();
-        console.log("NoSleep fallback released");
-      }
-    } catch (error) {
-      console.error("NoSleep release failed:", error);
-    }
-  };
-
-  const playBeep = () => {
-    if (!alertsEnabled) return;
-
-    const AudioCtx =
-      window.AudioContext ||
-      (window as typeof window & { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-
-    if (!AudioCtx) return;
-
-    const context = new AudioCtx();
-    const osc = context.createOscillator();
-    const gain = context.createGain();
-
-    osc.connect(gain);
-    gain.connect(context.destination);
-
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(880, context.currentTime);
-    gain.gain.setValueAtTime(0.1, context.currentTime);
-
-    osc.start();
-    osc.stop(context.currentTime + 0.2);
-  };
-
-  const recalcPhases = (totalMinutes: number) => {
-    const warm = Math.round(totalMinutes * 0.1);
-    const ints = Math.round(totalMinutes * 0.8);
-    const cool = Math.round(totalMinutes * 0.1);
-    const runMin = 4;
-
-    let numIntervals = Math.floor(ints / (runMin + 1));
-    if (numIntervals < 1) numIntervals = 1;
-    if (numIntervals > 4) numIntervals = 4;
-
-    const baseRecovery =
-      1 +
-      Math.floor(
-        Math.max(0, ints - numIntervals * (runMin + 1)) / numIntervals
-      );
-
-    const list: Phase[] = [];
-
-    if (warm > 0) {
-      list.push({ name: "Warm-Up", speed: "5–7 km/h", duration: warm });
-    }
-
-    for (let i = 1; i <= numIntervals; i++) {
-      list.push({ name: `Run ${i}`, speed: "8–10 km/h", duration: runMin });
-      list.push({
-        name: `Recovery ${i}`,
-        speed: "4–6 km/h",
-        duration: baseRecovery,
-      });
-    }
-
-    if (cool > 0) {
-      list.push({ name: "Cool Down", speed: "4–5 km/h", duration: cool });
-    }
-
-    return list;
-  };
-
-  const startSetup = (min: number) => {
-    if (!min || Number.isNaN(min) || min <= 0) return;
-
-    const newPhases = recalcPhases(min);
-    setPhases(newPhases);
-    setCurrentIndex(0);
-    setTimeLeft(newPhases[0].duration * 60);
-    setIsActive(false);
-    setScreen("dash");
-  };
-
-  const toggleTimer = () => {
-    if (!isActive) {
-      playBeep();
-      requestWakeLock();
-    } else {
-      releaseWakeLock();
-    }
-
-    setIsActive(!isActive);
-  };
-
-  const resetTimer = () => {
-    setShowResetConfirm(true);
-  };
-
-  const confirmResetTimer = () => {
-    releaseWakeLock();
-    setIsActive(false);
-    setScreen("setup");
-    setPhases([]);
-    setCurrentIndex(0);
-    setTimeLeft(0);
-    setCustomMin("");
-    setShowResetConfirm(false);
-  };
-
-  const cancelResetTimer = () => {
-    setShowResetConfirm(false);
-  };
+      // One key per session makes replaying the completion after a reload idempotent.
+      localStorage.setItem(HISTORY_PREFIX + entry.id, JSON.stringify(entry));
+      if (readSession(localStorage.getItem(ACTIVE_TIMER_KEY))?.id === current.id) localStorage.removeItem(ACTIVE_TIMER_KEY);
+      setHistory(loadHistory());
+      setWeekOffset(0);
+    } catch { setNotice("Your session is complete. This browser could not save it to history."); }
+    setSession(null);
+    setConfirmEnd(false);
+    setComplete(entry);
+    signal();
+  }, [signal]);
 
   useEffect(() => {
-    if (isActive && timeLeft > 0) {
-      requestWakeLock();
-
-      timerRef.current = setInterval(() => {
-        setTimeLeft((prev) => prev - 1);
-      }, 1000);
-    } else if (timeLeft === 0 && isActive && phases.length > 0) {
-      if (currentIndex + 1 < phases.length) {
-        if (navigator.vibrate) navigator.vibrate(300);
-        playBeep();
-
-        const nextIdx = currentIndex + 1;
-        setCurrentIndex(nextIdx);
-        setTimeLeft(phases[nextIdx].duration * 60);
-      } else {
-        releaseWakeLock();
-        setIsActive(false);
-        if (navigator.vibrate) navigator.vibrate(500);
-        playBeep();
-        window.alert("Workout Complete! 🙌");
-      }
-    }
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+    const restore = () => {
+      try {
+        const stored = readSession(localStorage.getItem(ACTIVE_TIMER_KEY));
+        setSession(stored);
+        if (stored) setComplete(null);
+        setNow(Date.now());
+        setAlerts(localStorage.getItem(ALERT_KEY) !== "off");
+        setHistory(loadHistory());
+      } catch { setNotice("This browser cannot save your timer or history."); }
+      setReady(true);
     };
-  }, [isActive, timeLeft, currentIndex, phases]);
+    const frame = requestAnimationFrame(restore);
+    const syncTabs = (event: StorageEvent) => {
+      if (event.key === ACTIVE_TIMER_KEY || event.key === ALERT_KEY || event.key === null || event.key?.startsWith(HISTORY_PREFIX)) restore();
+    };
+    window.addEventListener("storage", syncTabs);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener("storage", syncTabs); };
+  }, []);
 
   useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible" && isActive) {
-        requestWakeLock();
-      }
+    if (!session || session.deadline === null) return;
+    const update = () => {
+      const clock = Date.now();
+      setNow(clock);
+      if (remainingMs(session, clock) === 0) finish(session);
     };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
+    const frame = requestAnimationFrame(update);
+    const interval = window.setInterval(update, 250);
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("pageshow", update);
     return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      releaseWakeLock();
+      cancelAnimationFrame(frame);
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("pageshow", update);
     };
-  }, [isActive]);
+  }, [session, finish]);
 
-  const formatTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
+  useEffect(() => {
+    if (running && phaseIndex !== null && previousPhase.current !== null && previousPhase.current !== phaseIndex && secondsLeft > 0) signal();
+    previousPhase.current = phaseIndex;
+  }, [running, phaseIndex, secondsLeft, signal]);
 
-    return `${m}:${s < 10 ? "0" : ""}${s}`;
-  };
-
-  const getTotalRemaining = () => {
-    let total = timeLeft;
-
-    for (let i = currentIndex + 1; i < phases.length; i++) {
-      total += phases[i].duration * 60;
+  useEffect(() => {
+    if (!running) return;
+    let disposed = false;
+    let lock: WakeLockSentinel | undefined;
+    let fallback: NoSleep | undefined;
+    async function keepAwake() {
+      if (document.hidden || disposed) return;
+      try {
+        if (navigator.wakeLock) {
+          if (lock && !lock.released) return;
+          const acquired = await navigator.wakeLock.request("screen");
+          if (disposed) await acquired.release();
+          else lock = acquired;
+        } else {
+          fallback ??= new NoSleep();
+          await fallback.enable();
+          if (disposed) fallback.disable();
+        }
+      } catch { /* Timings are calculated from the deadline even if the screen locks. */ }
     }
+    void keepAwake();
+    document.addEventListener("visibilitychange", keepAwake);
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", keepAwake);
+      void lock?.release().catch(() => {});
+      fallback?.disable();
+    };
+  }, [running]);
 
-    return formatTime(total);
-  };
+  function storeSession(value: TimerSession | null) {
+    setSession(value);
+    try {
+      if (value) localStorage.setItem(ACTIVE_TIMER_KEY, JSON.stringify(value));
+      else localStorage.removeItem(ACTIVE_TIMER_KEY);
+    } catch { setNotice("Storage is unavailable. Keep this page open to retain the timer."); }
+  }
+  function start() {
+    if (!phases.length) {
+      setInputError("Enter a whole number from 1 to 240.");
+      durationInput.current?.focus();
+      return;
+    }
+    const clock = Date.now();
+    const length = Number(minutes);
+    previousPhase.current = 0;
+    setNow(clock);
+    setComplete(null);
+    setInputError("");
+    if (alerts) unlockAudio();
+    const id = globalThis.crypto?.randomUUID?.() ?? `${clock}-${Math.random().toString(36).slice(2)}`;
+    storeSession({ id, minutes: length, remainingMs: length * 60000, deadline: clock + length * 60000 });
+  }
+  function togglePause() {
+    if (!session) return;
+    const clock = Date.now();
+    const remaining = remainingMs(session, clock);
+    if (remaining === 0) { finish(session); return; }
+    if (!running && alerts) unlockAudio();
+    setNow(clock);
+    storeSession({ ...session, remainingMs: remaining, deadline: running ? null : clock + remaining });
+  }
+  function toggleAlerts() {
+    if (!alerts) unlockAudio();
+    setAlerts(!alerts);
+    try { localStorage.setItem(ALERT_KEY, alerts ? "off" : "on"); }
+    catch { setNotice("The alert preference applies to this visit."); }
+  }
 
-  const theme = getTheme(phases[currentIndex]?.name ?? "");
-
-  const phaseDurationSecs = (phases[currentIndex]?.duration ?? 0) * 60;
-  const phaseProgress =
-    phaseDurationSecs > 0
-      ? Math.min(
-          100,
-          ((phaseDurationSecs - timeLeft) / phaseDurationSecs) * 100
-        )
-      : 0;
-
-  const nextPhaseTheme = phases[currentIndex + 1]
-    ? getTheme(phases[currentIndex + 1].name)
-    : null;
-
-  return (
-    <div className="relative w-full pb-[max(1.5rem,env(safe-area-inset-bottom,1.5rem))]">
-      {screen === "setup" ? (
-        <div className="w-full max-w-xl mx-auto space-y-4">
-          <div className="rounded-[2rem] border border-white/10 bg-slate-900/75 backdrop-blur-md p-6 shadow-[0_18px_50px_rgba(0,0,0,0.32)]">
-            <p className="text-orange-400 text-xs font-semibold uppercase tracking-[0.2em] mb-2">
-              VO₂ Max Setup
-            </p>
-
-            <h2 className="text-3xl font-black mb-2">Choose duration</h2>
-
-            <p className="text-slate-400 text-sm mb-6">
-              Pick a quick preset or enter your own session length.
-            </p>
-
-            <div className="grid grid-cols-3 gap-3 mb-5">
-              {[10, 15, 20].map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => startSetup(m)}
-                  className="rounded-2xl border border-white/10 bg-slate-800/90 px-4 py-5 text-center active:scale-95 transition-all hover:bg-slate-700"
-                >
-                  <span className="block text-2xl font-black">{m}</span>
-                  <span className="text-[10px] uppercase tracking-[0.15em] text-slate-400">
-                    minutes
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <div className="flex gap-2">
-              <input
-                type="number"
-                placeholder="Custom minutes"
-                value={customMin}
-                onChange={(e) => setCustomMin(e.target.value)}
-                className="flex-1 rounded-2xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none placeholder:text-slate-500"
-              />
-
-              <button
-                type="button"
-                onClick={() => startSetup(parseInt(customMin))}
-                className="rounded-2xl bg-orange-500 px-5 py-3 font-black text-black active:scale-95 transition-transform"
-              >
-                Start
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-[2rem] border border-white/10 bg-slate-900/75 backdrop-blur-md p-5 flex items-center justify-between shadow-[0_18px_50px_rgba(0,0,0,0.28)]">
-            <div>
-              <p className="font-bold">Alerts</p>
-              <p className="text-xs text-slate-400">Sound and vibration</p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setAlertsEnabled(!alertsEnabled)}
-              className={`p-3 rounded-2xl transition-colors ${
-                alertsEnabled
-                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/20"
-                  : "bg-slate-800 text-slate-300 border border-white/10"
-              }`}
-            >
-              {alertsEnabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
-            </button>
-          </div>
+  return <section className="mx-auto w-full max-w-lg space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-white">
+    {notice && <p role="status" className="rounded-xl border border-amber-300/30 p-3 text-sm text-amber-200">{notice}</p>}
+    {complete ? <>
+      <div className={card}>
+        <Check className="mb-5 text-orange-300" size={32} aria-hidden="true"/>
+        <h2 className="text-3xl font-bold tracking-tight">Intervals complete</h2>
+        <p className="mt-3 text-slate-300">{complete.durationSeconds / 60} minutes · {complete.rounds} {complete.rounds === 1 ? "round" : "rounds"}</p>
+        <button type="button" className={primary + " mt-7"} onClick={() => setComplete(null)}>Back to intervals <ChevronRight size={18}/></button>
+      </div>
+    </> : session && phase && position ? <>
+      <div className={card}>
+        <div className="flex items-center justify-between gap-2 text-sm text-slate-300">
+          <span>{session.minutes}-minute intervals</span><span>{running ? "In progress" : "Paused"}</span>
         </div>
-      ) : (
-        <div
-          className={`
-            fixed inset-0 z-[999999] overflow-y-auto
-            px-4 pt-[max(1rem,env(safe-area-inset-top,1rem))]
-            pb-[max(1.5rem,env(safe-area-inset-bottom,1.5rem))]
-            transition-all duration-700
-            ${theme.screenBg}
-          `}
-        >
-          <div className="w-full max-w-xl mx-auto space-y-4 min-h-full flex flex-col justify-center">
-            <div
-              className={`
-                rounded-[2rem] p-6 text-center
-                transition-all duration-500
-                ${theme.bannerBg} ${theme.bannerShadow}
-              `}
-            >
-              <p
-                className={`text-xs uppercase font-bold tracking-[0.2em] mb-2 ${theme.bannerText} opacity-75`}
-              >
-                Total Remaining
-              </p>
-
-              <p className={`text-5xl font-black ${theme.bannerText}`}>
-                {getTotalRemaining()}
-              </p>
-            </div>
-
-            <div
-              className={`
-                rounded-[2rem] border-2 p-7 text-center backdrop-blur-md
-                bg-slate-900
-                transition-all duration-500
-                ${theme.cardBorder} ${theme.cardShadow}
-              `}
-            >
-              <p
-                className={`text-xs uppercase tracking-[0.25em] font-bold mb-3 transition-colors duration-500 ${theme.statusColor}`}
-              >
-                {isActive ? "Running" : "Ready"}
-              </p>
-
-              <h2
-                className={`text-4xl font-black mb-2 transition-colors duration-500 ${theme.nameColor}`}
-              >
-                {phases[currentIndex]?.name}
-              </h2>
-
-              <p className="text-lg text-slate-300 mb-6">
-                {phases[currentIndex]?.speed}
-              </p>
-
-              <p
-                className={`text-7xl font-black tracking-tight transition-colors duration-500 ${theme.timerColor}`}
-              >
-                {formatTime(timeLeft)}
-              </p>
-
-              <div className="mt-6 w-full h-1 rounded-full bg-white/10 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-1000 ease-linear ${theme.barFill}`}
-                  style={{ width: `${phaseProgress}%` }}
-                />
-              </div>
-            </div>
-
-            <div
-              className={`
-                rounded-[2rem] border border-white/10 border-l-4
-                bg-slate-900 backdrop-blur-md p-5
-                shadow-[0_18px_50px_rgba(0,0,0,0.28)]
-                transition-all duration-500
-                ${
-                  nextPhaseTheme
-                    ? nextPhaseTheme.upNextBorder
-                    : "border-l-white/10"
-                }
-              `}
-            >
-              <p className="text-xs uppercase tracking-[0.2em] font-bold text-slate-500 mb-3">
-                Up Next
-              </p>
-
-              {phases[currentIndex + 1] ? (
-                <div className="flex items-center justify-between gap-4">
-                  <p
-                    className={`text-2xl font-black transition-colors duration-500 ${
-                      nextPhaseTheme ? nextPhaseTheme.nameColor : "text-white"
-                    }`}
-                  >
-                    {phases[currentIndex + 1].name}
-                  </p>
-
-                  <p className="text-slate-400 text-right text-sm">
-                    {phases[currentIndex + 1].duration} min •{" "}
-                    {phases[currentIndex + 1].speed}
-                  </p>
-                </div>
-              ) : (
-                <p className="text-emerald-400 font-bold text-lg">Finish 🎉</p>
-              )}
-            </div>
-
-            {phases.length > 0 && (
-              <div className="flex items-center justify-center gap-1.5 py-1">
-                {phases.map((p, i) => {
-                  const pipTheme = getTheme(p.name);
-                  const isCompleted = i < currentIndex;
-                  const isCurrent = i === currentIndex;
-                  const isUpcoming = i > currentIndex;
-
-                  return (
-                    <div
-                      key={i}
-                      className={`
-                        rounded-full transition-all duration-500
-                        ${
-                          isCurrent
-                            ? `w-5 h-2 ${pipTheme.pipActive} shadow-[0_0_6px_rgba(255,255,255,0.25)]`
-                            : isCompleted
-                            ? "w-2 h-2 bg-white/35"
-                            : isUpcoming
-                            ? "w-2 h-2 bg-white/15"
-                            : "w-2 h-2 bg-white/15"
-                        }
-                      `}
-                    />
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={toggleTimer}
-                className="flex-1 py-5 rounded-[2rem] bg-white text-black font-black text-xl flex justify-center items-center gap-3 active:scale-95 transition-transform"
-              >
-                {isActive ? (
-                  <>
-                    <Pause size={24} />
-                    Pause
-                  </>
-                ) : (
-                  <>
-                    <Play size={24} />
-                    Start
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={resetTimer}
-                className="px-5 rounded-[2rem] bg-slate-800 text-white border border-white/10 active:scale-95 transition-transform flex items-center justify-center"
-              >
-                <RotateCcw size={24} />
-              </button>
-            </div>
-          </div>
+        <div className="my-7">
+          <h2 aria-live="polite" className={"text-3xl font-bold tracking-tight " + accents[phase.kind]}>{phase.name}</h2>
+          <p className="mt-1 text-sm text-slate-300">Guide pace · {phase.pace}</p>
+          <p role="timer" aria-label="Time remaining in this phase" className="mt-3 font-mono text-[clamp(3.2rem,17vw,5rem)] font-bold leading-none tracking-tighter tabular-nums">{formatClock(position.secondsLeft)}</p>
         </div>
-      )}
-
-      {showResetConfirm && (
-        <div className="fixed inset-0 z-[1000000] flex items-center justify-center px-4 bg-black/70 backdrop-blur-md">
-          <div className="w-full max-w-sm rounded-[2rem] border border-white/10 bg-slate-950/95 p-6 shadow-[0_25px_80px_rgba(0,0,0,0.65)]">
-            <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-3xl border border-orange-500/30 bg-orange-500/10 shadow-[0_0_35px_rgba(249,115,22,0.18)]">
-              <RotateCcw className="h-8 w-8 text-orange-400" />
-            </div>
-
-            <div className="text-center">
-              <p className="mb-2 text-xs font-bold uppercase tracking-[0.22em] text-orange-400">
-                Reset workout
-              </p>
-
-              <h3 className="text-2xl font-black text-white">Start over?</h3>
-
-              <p className="mt-3 text-sm leading-relaxed text-slate-400">
-                This will stop the current VO₂ Max session and return you to
-                setup. Your current timer progress will be cleared.
-              </p>
-            </div>
-
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={cancelResetTimer}
-                className="rounded-2xl border border-white/10 bg-slate-800 px-4 py-4 text-sm font-black text-white active:scale-95 transition-transform"
-              >
-                Keep Going
-              </button>
-
-              <button
-                type="button"
-                onClick={confirmResetTimer}
-                className="rounded-2xl bg-orange-500 px-4 py-4 text-sm font-black text-black shadow-[0_12px_30px_rgba(249,115,22,0.28)] active:scale-95 transition-transform"
-              >
-                Reset
-              </button>
-            </div>
+        <progress aria-label="Total workout progress" className="block h-2 w-full accent-orange-400" max={session.minutes * 60} value={session.minutes * 60 - secondsLeft}/>
+        <div className="mt-2 flex flex-wrap justify-between gap-1 text-sm text-slate-300"><span>Phase {position.index + 1} of {phases.length}</span><span>{formatClock(secondsLeft)} total left</span></div>
+      </div>
+      <div className={card + " flex items-center justify-between gap-3"}>
+        <div><p className="text-sm text-slate-400">Up next</p><p className="font-bold">{next?.name ?? "Session complete"}</p></div>
+        {next && <span className="font-mono text-xl">{formatClock(next.seconds)}</span>}
+      </div>
+      {confirmEnd ? <div className={card} role="group" aria-label="End session confirmation">
+        <p className="font-semibold">End this unfinished session?</p>
+        <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" className={secondary} onClick={() => setConfirmEnd(false)}>Keep session</button><button type="button" className={primary} onClick={() => { setConfirmEnd(false); storeSession(null); }}>End session</button></div>
+      </div> : <div className="grid grid-cols-[2fr_1fr] gap-2">
+        <button type="button" className={primary} onClick={togglePause}>{running ? <Pause size={18}/> : <Play size={18}/>} {running ? "Pause" : "Resume"}</button>
+        <button type="button" className={secondary} onClick={() => setConfirmEnd(true)}>End</button>
+      </div>}
+    </> : <>
+      <div className={card}>
+        <Timer className="mb-3 text-orange-300" aria-hidden="true"/>
+        <h2 className="text-3xl font-bold tracking-tight">Interval training</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-300">Alternate running and recovery. Your time includes the warm-up and cool-down.</p>
+        <form onSubmit={event => { event.preventDefault(); start(); }} noValidate className="mt-5 space-y-4">
+          <div className="grid grid-cols-3 gap-2" aria-label="Duration presets" role="group">
+            {[10, 15, 20].map(value => <button type="button" key={value} aria-pressed={Number(minutes) === value} className={secondary + (Number(minutes) === value ? " border-orange-300 bg-orange-400/15" : "")} onClick={() => { setMinutes(String(value)); setInputError(""); }}>{value} min</button>)}
           </div>
-        </div>
-      )}
-    </div>
-  );
+          <div className="flex items-center justify-between gap-3"><label htmlFor="interval-minutes" className="text-sm text-slate-300">Duration in minutes</label>
+            <input ref={durationInput} id="interval-minutes" type="number" inputMode="numeric" min="1" max="240" step="1" value={minutes} onChange={event => { setMinutes(event.target.value); setInputError(""); }} aria-invalid={!!inputError} aria-describedby={inputError ? "interval-error" : undefined} className="min-h-12 w-24 rounded-xl border border-white/20 bg-slate-950 px-3 text-center font-mono text-white"/>
+          </div>
+          {inputError && <p role="alert" id="interval-error" className="text-sm text-orange-200">{inputError}</p>}
+          {phases.length > 0 && <details className="text-sm"><summary className="cursor-pointer py-2 font-semibold text-slate-300">Session plan · {rounds} {rounds === 1 ? "round" : "rounds"}</summary>
+            <ol className="mt-1 divide-y divide-white/10">{phases.map(item => <li key={item.name} className="flex justify-between py-2"><span>{item.name}</span><span className="font-mono">{formatClock(item.seconds)}</span></li>)}</ol>
+          </details>}
+          <button type="submit" disabled={!ready} className={primary + " disabled:opacity-60"}><Play size={17}/> Start intervals</button>
+        </form>
+      </div>
+    </>}
+    {!complete && <button type="button" aria-pressed={alerts} onClick={toggleAlerts} className={card + " flex min-h-12 w-full items-center justify-between gap-3 text-left"}><span>Sound and vibration</span><span className={alerts ? "font-bold text-orange-300" : "text-slate-400"}>{alerts ? "On" : "Off"}</span></button>}
+    {!session && ready && <section aria-label="Interval history" className={card}>
+      <h3 className="text-lg font-bold">Weekly interval history</h3>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <button type="button" aria-label="Previous week" disabled={!history.some(entry => entry.date < week.first)} className={secondary + " disabled:opacity-40"} onClick={() => setWeekOffset(value => value - 1)}>‹</button>
+        <p aria-live="polite" className="text-center text-sm font-semibold">
+          {week.monday.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – {week.sunday.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+        </p>
+        <button type="button" aria-label="Next week" disabled={weekOffset === 0} className={secondary + " disabled:opacity-40"} onClick={() => setWeekOffset(value => Math.min(0, value + 1))}>›</button>
+      </div>
+      {weekSessions.length === 0 ? <p className="mt-4 text-sm text-slate-400">No intervals completed this week.</p> :
+        <ul className="mt-2 divide-y divide-white/10">{weekSessions.map(entry => <li key={entry.id} className="flex justify-between gap-3 py-2 text-sm text-slate-300">
+          <span>{new Date(entry.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</span>
+          <span>{entry.durationSeconds / 60} min</span>
+        </li>)}</ul>}
+    </section>}
+  </section>;
 }
