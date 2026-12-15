@@ -181,8 +181,15 @@
   grid-template-rows:44px auto minmax(0,1fr) auto auto auto;
   row-gap:clamp(5px,2.2dvh,25px);
   padding-bottom:calc(var(--safe) + clamp(8px,2.35dvh,26px));
-  background:radial-gradient(ellipse 77% 47% at 50% 42%,color-mix(in srgb,var(--tone) 5%,var(--ink)),var(--ink));
+  /* Keep the small labels on dark navy and concentrate colour around the dial. */
+  background-image:linear-gradient(180deg,#05101b9c,#05101b66 16%,#05101b18 42%,#05101b9e 66%,#05101bef 90%,var(--ink));
+  transition:background-color .45s ease;
 }
+.live[data-tone=warm] {background-color:#775105}
+.live[data-tone=run] {background-color:#88270b}
+.live[data-tone=recovery] {background-color:#064f8b}
+.live[data-tone=cool] {background-color:#036043}
+.live[data-tone=paused] {background-color:#414a56}
 .live .nav h1 {font-size:22px;letter-spacing:-.035em}
 .warning {position:relative}
 .warning:after {position:absolute;right:6px;top:7px;content:"";width:7px;height:7px;background:var(--gold);border-radius:50%;box-shadow:0 0 0 2px var(--ink)}
@@ -200,10 +207,12 @@
   width:min(100cqh,100cqw,418px);
   aspect-ratio:1;
   container-type:inline-size;
+  border-radius:50%;
+  background:radial-gradient(circle closest-side,#06121d 40%,#05101bf5 72%,#05101be0 90%,#05101bc4 96%,transparent 99%);
 }
 .dial>svg {position:absolute;inset:0;width:100%;height:100%;fill:none}
 .track,.arc {stroke-width:14.5;stroke-linecap:round}
-.track {stroke:#263644}
+.track {stroke:color-mix(in srgb,var(--tone) 21%,#142030);transition:stroke .4s}
 .arc {stroke:var(--tone);stroke-dasharray:1;transition:stroke-dashoffset .2s linear,stroke .24s}
 .ticks {stroke:#a5b3c5;stroke-width:1.45;opacity:.83}
 .tip {fill:white;filter:drop-shadow(0 0 5px var(--tone));transform-origin:160px 160px;transition:transform .2s linear}
