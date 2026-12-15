@@ -1,0 +1,82 @@
+name: Build RashFit iOS
+
+on:
+  workflow_dispatch:
+  # GitHub only exposes the manual button when the workflow is on the default
+  # branch. Keep production untouched and also support branch-only builds.
+  push:
+    branches: [feature/rashfit-ios-app]
+    paths-ignore:
+      - '**.md'
+      - '.github/workflows/build-ios.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rashfit-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  iphone:
+    if: github.ref == 'refs/heads/feature/rashfit-ios-app' && github.repository == 'r3a2s1-pixel/rashi-fit-app'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      CAP_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the Xcode 27 toolchain and device SDK
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          xcodebuild -version | grep -E '^Xcode 27([.]|$)'
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check shared source and tests
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+      - name: Export the local UI and verify workout resources
+        run: npm run build:ios
+      - name: Synchronize Capacitor and verify the copied bundle
+        run: |
+          npm run sync:ios
+          node scripts/validate-web.mjs ios/App/App/public
+          plutil -lint ios/App/App/Info.plist ios/App/App/PrivacyInfo.xcprivacy
+          git diff --exit-code -- ios/App/CapApp-SPM/Package.swift
+      - name: Resolve Swift packages and build unsigned arm64 Release
+        working-directory: ios/App
+        run: |
+          project=(-project App.xcodeproj -scheme App -configuration Release
+                   -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/RashFitBuild")
+          xcodebuild "${project[@]}" -resolvePackageDependencies
+          xcodebuild "${project[@]}" -sdk iphoneos -quiet build \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+      - name: Package and verify the iPhone executable, metadata and app resources
+        run: |
+          app="$RUNNER_TEMP/RashFitBuild/Build/Products/Release-iphoneos/App.app"
+          xcrun lipo -info "$app/App"
+          xcrun vtool -show-build "$app/App"
+          bash scripts/package-ios.sh "$app" "$RUNNER_TEMP/RashFit.ipa"
+      - name: Protect the IPA before uploading to a public repository
+        run: node scripts/private-ipa.mjs seal "$RUNNER_TEMP/RashFit.ipa" "$RUNNER_TEMP/RashFit.ipa.sealed"
+      - name: Upload encrypted RashFit.ipa
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: RashFit-iPhone-${{ github.run_number }}
+          path: ${{ runner.temp }}/RashFit.ipa.sealed
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
