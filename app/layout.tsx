@@ -1,18 +1,14 @@
 import type { Metadata, Viewport } from "next";
+import { OfflineRegistration } from "@/components/Offline";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Rash Fit App",
-  description: "Personal Gym & VO2 Max Tracker",
-  applicationName: "Rash Fit App",
-  icons: {
-    icon: "/icon.png?v=2",
-    apple: "/apple-icon.png?v=2",
-    shortcut: "/favicon.ico?v=2",
-  },
+  title: "RashFit",
+  description: "Personal warmups, stretches, recovery and running intervals.",
+  applicationName: "RashFit",
   appleWebApp: {
     capable: true,
-    title: "Rash Fit",
+    title: "RashFit",
     statusBarStyle: "black-translucent",
   },
   formatDetection: {
@@ -24,7 +20,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#020617",
+  themeColor: "#081321",
 };
 
 export default function RootLayout({
@@ -34,8 +30,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="bg-slate-950 text-white min-h-screen antialiased">
+      <body>
         {children}
+        <OfflineRegistration />
       </body>
     </html>
   );

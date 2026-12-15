@@ -1,0 +1,31 @@
+.offline {
+  font-size: 0.9375rem;
+  color: #bac9dc;
+  line-height: 1.45;
+}
+.offline p { margin: 0; }
+.offline button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 1rem;
+  font-weight: 650;
+  color: #ff9c47;
+}
+.offline progress {
+  display: block;
+  width: 100%;
+  accent-color: #ff9c47;
+  margin-top: 8px;
+}
+.offline .install { display: none; }
+
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    .offline .install {
+      display: block;
+      margin-top: 0.5rem;
+    }
+  }
+}
