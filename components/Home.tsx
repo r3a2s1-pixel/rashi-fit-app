@@ -108,7 +108,7 @@ export function Home({
   if (showRun && clock) {
     prompt = clock.ms ? clock.phase.name + " · " + formatClock(clock.secondsLeft) + (clock.playing ? "" : " paused") : "Timer ended";
   }
-  const runShortcut = prefs.favorites.find(x => x.startsWith("intervals/")) ?? "intervals";
+  const runShortcut = prefs.favorites.find(x => /^intervals\/\d+$/.test(x)) ?? "intervals";
   const shortcuts = prefs.favorites.filter(f => {
     if (f === runShortcut || (active && f === r.path)) return false;
     return f !== resume || (showRun && !active);
@@ -137,7 +137,7 @@ export function Home({
     <div className="quick">
       <h2>Quick start</h2>
       <Row kind="quickrow" icon={<Dumbbell strokeWidth={2.7} className="weight accent" />} title="Gym routines" onClick={() => app.go("gym")} />
-      {!showRun && <Row kind="quickrow" icon={<span className="blue"><Runner /></span>} title={run ? clock?.ms ? "Resume intervals" : "Review intervals" : "Running intervals"} note={!run && runShortcut !== "intervals" ? runShortcut.startsWith("intervals/p-") ? favoriteTitle(runShortcut) : runShortcut.split("/")[1] + " min favorite" : undefined} onClick={() => app.go(run ? "intervals" : runShortcut)} />}
+      {!showRun && <Row kind="quickrow" icon={<span className="blue"><Runner /></span>} title={run ? clock?.ms ? "Resume intervals" : "Review intervals" : "Running intervals"} note={!run && runShortcut !== "intervals" ? runShortcut.split("/")[1] + " min favorite" : undefined} onClick={() => app.go(run ? "intervals" : runShortcut)} />}
       {active && showRun && <Row kind="quickrow" title={"Resume " + r.title} icon={<Activity className="accent" />} onClick={() => app.resumeDraft(active)} />}
       {shortcuts.map(f => <FavoriteRow key={f} app={app} item={f} />)}
     </div>

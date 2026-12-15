@@ -68,20 +68,24 @@ export function SavePlan({ plan, target, onSaved, close, title = "Save programme
   </Sheet>;
 }
 
-function init(app:Training, initial:string | undefined) {
+function requestedPlan(app:Training, initial:string | undefined) {
   if (validMinutes(Number(initial))) return legacyPlan(Number(initial));
   if (initial?.startsWith("r-")) {
     const r = app.runs.find(r=>r.id===initial.slice(2));
     if (r) return r.detail?.plan ?? legacyPlan(r.durationSeconds/60);
   }
-  return programme(initial || "")?.plan || lastPlan();
+  return programme(initial || "")?.plan;
 }
 
 type Panel = Field | "legacy" | "audio" | "save" | "library" | "manage" | "duplicate" | "delete" | "rename" | null;
 
 export function Setup({ app, initial }: {app: Training; initial?: string}) {
-  const [first] = useState(()=>init(app,initial));
-  const [legacy, setLegacy] = useState(first.legacyMinutes ?? 0);
+  // A recent custom workout populates Custom without changing the default tab.
+  const [requested] = useState(() => requestedPlan(app, initial));
+  const [first] = useState(() => requested ?? lastPlan());
+  const [legacyMode, setLegacyMode] = useState(!requested || !!requested.legacyMinutes);
+  const [legacyMinutes, setLegacyMinutes] = useState(first.legacyMinutes ?? 15);
+  const legacy = legacyMode ? legacyMinutes : 0;
   const [plan, setPlan] = useState(first.legacyMinutes ? defaults : first);
   const [selected, setSelected] = useState(() => matchingProgramme(plan)?.id);
   const [panel,setPanel] = useState<Panel>(null);
@@ -97,7 +101,7 @@ export function Setup({ app, initial }: {app: Training; initial?: string}) {
   const load = (entry?:Programme) => {
     setPlan(entry?.plan ?? defaults);
     setSelected(entry?.id);
-    setLegacy(0);
+    setLegacyMode(false);
     close();
     window.scrollTo(0,0);
   };
@@ -118,8 +122,8 @@ export function Setup({ app, initial }: {app: Training; initial?: string}) {
       <button aria-label="Saved programmes" onClick={()=>setPanel("library")}><BookMarked size={23}/></button>
     </header>
     <div className={s.tabs}>
-      <button aria-pressed={!legacy} onClick={()=>setLegacy(0)}>Custom</button>
-      <button aria-pressed={!!legacy} onClick={()=>setLegacy(legacy || first.legacyMinutes || 15)}>Legacy</button>
+      <button aria-pressed={legacyMode} onClick={()=>setLegacyMode(true)}>Legacy</button>
+      <button aria-pressed={!legacyMode} onClick={()=>setLegacyMode(false)}>Custom</button>
     </div>
     <div className={s.total}>
       <strong className={duration(current)>=3600 ? s.wide : ""}>{displayTime(duration(current))}</strong>
@@ -129,7 +133,7 @@ export function Setup({ app, initial }: {app: Training; initial?: string}) {
     <Timeline plan={current}/>
     {legacy ? <>
       <div className={s.presets}>
-        {[10,15,20].map(m=><button key={m} aria-pressed={legacy===m} onClick={()=>setLegacy(m)}>{m} min</button>)}
+        {[10,15,20].map(m=><button key={m} aria-pressed={legacy===m} onClick={()=>setLegacyMinutes(m)}>{m} min</button>)}
         <button aria-label="Edit legacy duration" aria-pressed={![10,15,20].includes(legacy)} onClick={()=>setPanel("legacy")}>{[10,15,20].includes(legacy) ? "Other" : legacy+" min"}</button>
       </div>
       {planPhases(current).map((phase,i)=><div className={s.line} key={i} data-tone={phase.kind}>
@@ -160,7 +164,7 @@ export function Setup({ app, initial }: {app: Training; initial?: string}) {
     </div>
     {panel && (keys.includes(panel as Field) || panel === "legacy") &&
       <EditValue field={panel as Field|"legacy"} current={panel==="legacy"?legacy:plan[panel as Field]} close={close}
-        apply={v=>{if(panel==="legacy")setLegacy(v);else update(panel as Field,v);close();}}/>}
+        apply={v=>{if(panel==="legacy")setLegacyMinutes(v);else update(panel as Field,v);close();}}/>}
     {panel==="audio" && <AudioSheet app={app} close={close}/>}
     {panel==="save" && <SavePlan plan={plan} target={saved?.id} title={saved ? "Save changes" : "Save programme"}
       close={close} onSaved={entry=>{load(entry);app.notify("Programme saved");}}/>}
