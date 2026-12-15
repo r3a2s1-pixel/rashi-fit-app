@@ -6,6 +6,7 @@ private final class WorkoutViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(RashFitDevicePlugin())
+        bridge?.registerPluginInstance(RashFitHeartPlugin())
         webView?.scrollView.keyboardDismissMode = .interactive
         webView?.isOpaque = false
     }

@@ -191,6 +191,8 @@
 .live[data-tone=cool] {background-color:#036043}
 .live[data-tone=paused] {background-color:#414a56}
 .live .nav h1 {font-size:22px;letter-spacing:-.035em}
+.live .nav:has([data-heart-live]) {grid-template-columns:44px minmax(0,1fr) auto 44px}
+.live .nav:has([data-heart-live]) h1 {font-size:clamp(16px,4.8vw,20px)}
 .warning {position:relative}
 .warning:after {position:absolute;right:6px;top:7px;content:"";width:7px;height:7px;background:var(--gold);border-radius:50%;box-shadow:0 0 0 2px var(--ink)}
 .totals {display:flex;align-items:center;gap:19px;line-height:1.12;justify-content:space-between}
@@ -268,8 +270,10 @@
 }
 /* Spend the vertical space left by Safari, the notch and the home indicator. */
 .builder,.results {
-  --space:clamp(0px,calc((100dvh - var(--top) - var(--safe) - 655px - var(--extra,0px)) / 100),2.4px);
+  --space:clamp(0px,calc((100dvh - var(--top) - var(--safe) - 655px - var(--extra,0px) - var(--heart,0px)) / 100),2.4px);
 }
+.builder:has([data-monitor]) {--heart:44px}
+.results:has(details) {--heart:50px}
 .builder[data-legacy=true] {--extra:64px}
 .builder[data-saved=true] {--extra:22px}
 .builder .tabs {margin-top:calc(5px + 5 * var(--space))}

@@ -1,0 +1,25 @@
+.row, .live, .reading {font-variant-numeric: tabular-nums}
+.row {
+  width:100%; min-height:44px; gap:8px; justify-content:flex-start;
+  border-top:1px solid var(--line); font-size:16px
+}
+.row span {margin-left:auto; color:var(--muted); font-size:14px}
+.row svg:first-child, .live svg, .reading svg {color:var(--orange)}
+.row svg:last-child, .device small {color:var(--muted)}
+.live {min-width:52px; font-size:19px; gap:4px; font-weight:740; padding-inline:4px}
+.live small {font-size:12px; font-weight:540}
+.reading {display:flex; gap:10px; align-items:center; font-size:32px; font-weight:750}
+.reading small {font-size:16px; font-weight:540; color:var(--muted)}
+.name,.device span {overflow-wrap:anywhere}
+.device {
+  width:100%; min-height:48px; padding:8px 12px; border-radius:12px;
+  background:var(--sub); gap:10px; justify-content:flex-start
+}
+.device small {margin-left:auto; font-family:monospace}
+.device svg:first-child {color:var(--blue)}
+@media(max-width:355px) {
+  .live {font-size:17px}
+  .live small {display:none}
+  .row {gap:5px; font-size:15px}
+  .row span {font-size:13px}
+}

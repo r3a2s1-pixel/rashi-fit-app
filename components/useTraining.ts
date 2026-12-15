@@ -8,7 +8,8 @@ import { ACTIVE_TIMER_KEY, makeRecord, readSession, startSession, changeRun, run
 import { createHold, countDone, dose, draftOf, favoriteTitle, findRoutine, firstMovePath, forMove, holdState, idAt, pauseRun, readHold, runState, type Hold, type Routine } from "./workout";
 import { CHANGE_EVENT as soundChange, useSignals, useScreenLock } from "./useSignals";
 import { useRunCoach } from "./useRunCoach";
-import { activate, inactive } from "./native";
+import { activate, inactive, onDevice } from "./native";
+import { finishHeart, monitor, syncHeart } from "./heartNative";
 import { rememberPlan } from "./programmes";
 import { prefKey, coachKey, alertKey } from "./backupSettings.ts";
 
@@ -121,6 +122,17 @@ export function useTraining() {
   const coach = useRunCoach(run, now);
   const lastRunStep = useRef(-Infinity);
   const drafts = records.filter(s => !s.finished);
+
+  // The native deadline remains authoritative while WebKit is suspended.
+  // Only restore and timer edits change the active-time anchor.
+  useEffect(() => {
+    if (run) syncHeart(run, time(), setToast);
+  }, [run]);
+  useEffect(() => {
+    if (onDevice && path && !run && path.split("/")[0] !== "intervals") {
+      void monitor.disconnect().catch(() => {});
+    }
+  }, [path, run]);
 
   function refresh() {
     setRecords(readSessions());
@@ -510,6 +522,7 @@ export function useTraining() {
       go("intervals", true);
       setToast("Session discarded");
     }
+    finishHeart(run.id, keep, setToast);
     storeRun(null);
     window.scrollTo(0, 0);
   }

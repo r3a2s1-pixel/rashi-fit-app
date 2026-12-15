@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BA9F1F000000000000000005 /* HeartRate.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9F1F000000000000000006 /* HeartRate.swift */; };
+		BA9F1F000000000000000007 /* RashFitHeart.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9F1F000000000000000008 /* RashFitHeart.swift */; };
 		BA9F1F000000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BA9F1F000000000000000002 /* PrivacyInfo.xcprivacy */; };
 		BA9F1F000000000000000003 /* RashFitDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9F1F000000000000000004 /* RashFitDevice.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
@@ -22,6 +24,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		BA9F1F000000000000000006 /* HeartRate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartRate.swift; sourceTree = "<group>"; };
+		BA9F1F000000000000000008 /* RashFitHeart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RashFitHeart.swift; sourceTree = "<group>"; };
 		BA9F1F000000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BA9F1F000000000000000004 /* RashFitDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RashFitDevice.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -69,6 +73,8 @@
 			isa = PBXGroup;
 			children = (
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
+				BA9F1F000000000000000006 /* HeartRate.swift */,
+				BA9F1F000000000000000008 /* RashFitHeart.swift */,
 				BA9F1F000000000000000002 /* PrivacyInfo.xcprivacy */,
 				BA9F1F000000000000000004 /* RashFitDevice.swift */,
 				9575E844302683A6004C1ED7 /* App.swift */,
@@ -167,6 +173,8 @@
 			files = (
 				9575E845302683A8004C1ED7 /* App.swift in Sources */,
 				BA9F1F000000000000000003 /* RashFitDevice.swift in Sources */,
+				BA9F1F000000000000000005 /* HeartRate.swift in Sources */,
+				BA9F1F000000000000000007 /* RashFitHeart.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,

@@ -130,6 +130,10 @@ def validate(ipa):
     require("/" not in executable and ipa.getinfo(APP + executable).external_attr >> 16 & 0o111,
             "App binary lacks executable permissions")
     check_macho(binary)
+    require(info.get("NSBluetoothAlwaysUsageDescription") and
+            "bluetooth-central" in info.get("UIBackgroundModes", []),
+            "Missing heart rate Bluetooth support")
+    require(b"RashFitHeartPlugin" in binary, "Heart rate plugin is missing")
     read("Assets.car")
     icon = info["CFBundleIcons"]["CFBundlePrimaryIcon"]
     require(icon.get("CFBundleIconName") or icon.get("CFBundleIconFiles"), "Missing app icon")

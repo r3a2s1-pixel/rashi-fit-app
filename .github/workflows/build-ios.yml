@@ -47,6 +47,10 @@ jobs:
           npm run lint
           npm run typecheck
           npm test
+      - name: Test heart rate decoding and session timing
+        run: |
+          xcrun swiftc ios/App/App/HeartRate.swift tests/HeartRateTests.swift -o "$RUNNER_TEMP/heart-tests"
+          "$RUNNER_TEMP/heart-tests"
       - name: Export the local UI and verify workout resources
         run: npm run build:ios
       - name: Synchronize Capacitor and verify the copied bundle

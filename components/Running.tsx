@@ -8,6 +8,7 @@ import { SavePlan } from "./RunBuilder";
 import { Sheet } from "./UI";
 import type { Training } from "./useTraining";
 import s from "./Running.module.css";
+import { HeartButton, HeartHistory } from "./HeartMonitor";
 
 export { Setup } from "./RunBuilder";
 
@@ -66,6 +67,7 @@ export function ActiveRun({app,run}:{app:Training;run:TimerSession}) {
     <header className={s.nav}>
       <button aria-label="Back" onClick={()=>app.back()}><ChevronLeft/></button>
       <h1 tabIndex={-1}>{round ? "Round "+round+" of "+plan.rounds : plan.rounds+" "+(plan.rounds===1?"round":"rounds")}</h1>
+      <HeartButton live paused={!playing}/>
       <button aria-label="Audio settings" className={warn?s.warning:""} title={warn?"Check sound and screen settings":"Audio settings"} onClick={()=>setSheet("audio")}>
         {coach.mode==="silent"?<VolumeX/>:<Volume2/>}
       </button>
@@ -153,6 +155,7 @@ function Results({app,record,pending=false}:{app:Training;record:IntervalRecord;
       <button className="danger" onClick={()=>app.endRun(false)}>Discard workout</button>
     </Sheet>}
     {panel==="save" && <SavePlan plan={plan} title="Save as favourite" close={close} onSaved={row=>{app.favorite("intervals/"+row.id);close();}}/>}
+    <HeartHistory key={record.id} record={record} pending={pending}/>
     <div className={s.resultBottom}>
       {pending && <div className={s.review}>
         <button className="danger" onClick={()=>setPanel("discard")}>Discard</button>

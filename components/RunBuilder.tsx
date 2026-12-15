@@ -6,6 +6,7 @@ import { idAt, validMinutes } from "./workout";
 import { deleteProgramme, defaults, lastPlan, library, matchingProgramme, programme, saveProgramme, type Programme } from "./programmes";
 import { AudioSheet, Timeline, displayTime, duration, PhaseIcon } from "./RunUI";
 import type { Training } from "./useTraining";
+import { HeartButton } from "./HeartMonitor";
 import s from "./Running.module.css";
 
 const fields = { warm: "Warm-up", run: "Run", recovery: "Recovery", rounds: "Rounds", cool: "Cool-down" };
@@ -150,6 +151,7 @@ export function Setup({ app, initial }: {app: Training; initial?: string}) {
       </div>)}
       <button className={"switch "+s.final} role="switch" aria-checked={plan.finalRecovery} disabled={!plan.recovery} onClick={()=>setPlan({...plan,finalRecovery:!plan.finalRecovery})}>Recovery after final round<span/></button>
     </>}
+    <HeartButton/>
     <div className={s.audioRow}>
       <button aria-label="Audio settings" onClick={()=>{setPanel("audio");setTested(false);}}>
         {mode==="silent"?<VolumeX/>:<Volume2/>}Audio mode<span>{audioName}<ChevronRight size={15}/></span>
