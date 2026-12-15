@@ -1,6 +1,7 @@
+import { programme } from "./programmes.ts";
 import { workoutData, type Exercise, type WorkoutDay } from "../data/workoutData.ts";
 import { blockLabel, exercisesFor, type Block, type GymSession } from "./gymSession.ts";
-import { makePhases, phaseAt, remainingMs, type TimerSession } from "./intervalTimer.ts";
+import { changeRun, runSnapshot, type TimerSession } from "./intervalTimer.ts";
 export const blocks: Block[] = ["warmup", "stretch"];
 export const routines = workoutData.flatMap(day => blocks.map(block => {
   const name = blockLabel(day, block);
@@ -44,6 +45,7 @@ export const thumbSrc = (x: Exercise) => artSrc(x).replace("/art/", "/thumbnails
 export function favoriteTitle(path: string) {
   const [kind, id] = path.split("/");
   if (kind === "move") return forMove(id)?.list.find(x => x.id === id)?.name;
+  if (kind === "intervals" && id?.startsWith("p-")) return programme(id)?.plan.name;
   if (kind === "intervals" && validMinutes(Number(id))) return id + " min intervals";
   return routines.find(r => r.path === path)?.title;
 }
@@ -122,25 +124,11 @@ export function readHold(raw: unknown, s: GymSession, id: string): Hold | undefi
 }
 
 export function runState(run: TimerSession, now: number) {
-  const phases = makePhases(run.minutes);
-  const ms = remainingMs(run, now);
-  const pos = phaseAt(phases, run.minutes * 60 - Math.ceil(ms / 1000));
-  return {
-    ...pos,
-    ms,
-    phase: phases[pos.index],
-    next: phases[pos.index + 1],
-    playing: run.deadline !== null && ms > 0
-  };
+  return runSnapshot(run, now);
 }
 
 export function pauseRun(run: TimerSession, now: number) {
-  const remaining = remainingMs(run, now);
-  return remaining > 0 ? {
-    ...run,
-    remainingMs: remaining,
-    deadline: null
-  } : run;
+  return changeRun(run, "pause", now);
 }
 
 export function idAt(now: number) {

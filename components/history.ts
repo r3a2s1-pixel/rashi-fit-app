@@ -1,6 +1,6 @@
 import { workoutData } from "../data/workoutData.ts";
 import type { GymSession } from "./gymSession.ts";
-import { HISTORY_PREFIX, type IntervalRecord } from "./intervalTimer.ts";
+import { HISTORY_PREFIX, planPhases, validPlan, type IntervalRecord } from "./intervalTimer.ts";
 
 // Keep the original key spaces. Only failed writes need a tab-local fallback.
 // Mirroring successful writes here would resurrect records discarded in another tab.
@@ -35,13 +35,32 @@ function gymRecord(value: unknown): GymSession | null {
 
 function runRecord(value: unknown): IntervalRecord | null {
   if (!value || typeof value !== "object") return null;
-  const { id, date, completedAt, durationSeconds, rounds } = value as Partial<IntervalRecord>;
+  const { id, date, completedAt, durationSeconds, rounds, detail } = value as Partial<IntervalRecord>;
   if (!validId(id) || !timestamp(completedAt) || typeof date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
     new Date(date).toISOString().slice(0, 10) !== date ||
-    typeof durationSeconds !== "number" || durationSeconds % 60 !== 0 || durationSeconds < 60 || durationSeconds > 14400 ||
-    typeof rounds !== "number" || !Number.isInteger(rounds) || rounds < 1 || rounds > 4) return null;
-  return { id, date, completedAt, durationSeconds, rounds };
+    typeof durationSeconds !== "number" || typeof rounds !== "number" || !Number.isInteger(rounds)) return null;
+  if (detail === undefined) {
+    if (durationSeconds % 60 !== 0 || durationSeconds < 60 || durationSeconds > 14400 ||
+      rounds < 1 || rounds > 4) return null;
+    return { id, date, completedAt, durationSeconds, rounds };
+  }
+  if (!detail || typeof detail !== "object") return null;
+  const { plan, elapsedMs, runMs, recoveryMs, pausedMs, skipped, roundsDone, percent } = detail;
+  if (!validPlan(plan) || !timestamp(elapsedMs) || !elapsedMs || !timestamp(runMs) || !timestamp(recoveryMs) ||
+    !timestamp(pausedMs) || runMs + recoveryMs > elapsedMs ||
+    durationSeconds !== Math.max(1, Math.round(elapsedMs / 1000)) ||
+    rounds !== roundsDone || rounds < 0 || rounds > plan.rounds || runMs < rounds * 1000 ||
+    !Number.isInteger(skipped) || skipped < 0 || skipped + rounds > planPhases(plan).length ||
+    !Number.isInteger(percent) || percent < 0 || percent > 100 ||
+    (percent === 100 && (rounds !== plan.rounds || skipped !== 0))) return null;
+  const { name, warm, run, recovery, cool, finalRecovery, legacyMinutes } = plan;
+  const savedPlan = { name, warm, run, recovery, rounds: plan.rounds, cool, finalRecovery,
+    ...(legacyMinutes === undefined ? {} : { legacyMinutes }) };
+  return {
+    id, date, completedAt, durationSeconds, rounds,
+    detail: { plan: savedPlan, elapsedMs, runMs, recoveryMs, pausedMs, skipped, roundsDone, percent }
+  };
 }
 
 type Entry = GymSession | IntervalRecord;

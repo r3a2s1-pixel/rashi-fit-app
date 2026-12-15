@@ -62,7 +62,7 @@ function chime(context: AudioContext, cue: Cue) {
   return () => voices.forEach(tone => tone.disconnect());
 }
 
-function useScreenLock(awake: boolean): Screen {
+export function useScreenLock(awake: boolean): Screen {
   const [state, setState] = useState<Screen>("requesting");
   useEffect(() => {
     if (!awake) return;

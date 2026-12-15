@@ -3,9 +3,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { discardSession, markExercise, newSession, readSessions, saveSession, type GymSession, type Mark } from "./gymSession";
 import { readRuns, saveRun } from "./history";
-import { ACTIVE_TIMER_KEY, makeRecord, readSession, remainingMs, type IntervalRecord, type TimerSession } from "./intervalTimer";
+import { ACTIVE_TIMER_KEY, makeRecord, readSession, startSession, changeRun, runSnapshot, type RunPlan, type IntervalRecord, type TimerSession } from "./intervalTimer";
 import { createHold, countDone, dose, draftOf, favoriteTitle, findRoutine, firstMovePath, forMove, holdState, idAt, pauseRun, readHold, runState, type Hold, type Routine } from "./workout";
-import { useSignals } from "./useSignals";
+import { useSignals, useScreenLock } from "./useSignals";
+import { useRunCoach } from "./useRunCoach";
+import { rememberPlan } from "./programmes";
 const prefKey = "rashi-fit:preferences:1";
 const holdKey = "rashi-fit:holds:1";
 const initialPrefs = {
@@ -111,7 +113,10 @@ export function useTraining() {
   const [temporary, setTemporary] = useState(false);
   const live = Object.values(holds).find(h => h.end !== null && h.end > now);
   const running = !!run && runState(run, now).playing;
-  const signals = useSignals(!!live || running);
+  const signals = useSignals(!!live);
+  const runScreen = useScreenLock(running);
+  const coach = useRunCoach(run, now);
+  const lastRunStep = useRef(-Infinity);
   const drafts = records.filter(s => !s.finished);
 
   function refresh() {
@@ -331,6 +336,7 @@ export function useTraining() {
       setToast("Previous timer paused");
     }
     if (run && running) {
+      coach.silence();
       storeRun(pauseRun(run, stamp));
       setToast("Running intervals paused");
     }
@@ -441,55 +447,58 @@ export function useTraining() {
     openMove(id);
   }
 
-  function startRun(minutes: number) {
+  function startRun(plan: RunPlan) {
     if (run) return;
     if (live) {
       pauseHold(live);
       setToast("Exercise timer paused");
     }
     const stamp = time();
-    storeRun({
-      id: idAt(stamp),
-      minutes,
-      deadline: stamp + minutes * 60000,
-      remainingMs: minutes * 60000
-    });
+    coach.unlock();
+    lastRunStep.current = -Infinity;
+    rememberPlan(plan);
+    storeRun(startSession(plan, idAt(stamp), stamp));
     setNow(stamp);
-    signals.unlock();
-    signals.signal("start");
+    window.scrollTo(0, 0);
   }
 
-  function toggleRun() {
+  function controlRun(action: Parameters<typeof changeRun>[1]) {
     if (!run) return;
     const stamp = time();
-    setNow(stamp);
-    if (!remainingMs(run, stamp)) return;
-    if (run.deadline === null) {
+    if (action === "skip" || action === "restart") {
+      const pressed = performance.now();
+      if (pressed - lastRunStep.current < 380) return;
+      lastRunStep.current = pressed;
+      coach.silence();
+    }
+    if (action === "resume") {
       if (live) {
         pauseHold(live);
         setToast("Exercise timer paused");
       }
-      signals.unlock();
-      signals.signal("start");
-      storeRun({
-        ...run,
-        deadline: stamp + run.remainingMs
-      });
-    } else storeRun(pauseRun(run, stamp));
+      coach.unlock();
+    }
+    if (action === "pause") coach.silence();
+    storeRun(changeRun(run, action, stamp));
+    setNow(stamp);
   }
 
-  function endRun(keep: boolean) {
+  function endRun(keep: boolean, repeat = false) {
     if (!run) return;
+    const stamp = time();
+    coach.silence();
     if (keep) {
-      if (remainingMs(run, time()) !== 0) return;
-      if (!saveRun(makeRecord(run, run.deadline ?? time()))) setTemporary(true);
+      const final = runSnapshot(run, stamp).done ? run : changeRun(run, "end", stamp);
+      if (!runSnapshot(final, stamp).elapsedMs) return;
+      if (!saveRun(makeRecord(final, final.deadline ?? stamp))) setTemporary(true);
       refresh();
-      go("run/" + run.id, true);
+      go((repeat ? "intervals/r-" : "run/") + final.id, true);
     } else {
       go("intervals", true);
       setToast("Session discarded");
     }
     storeRun(null);
+    window.scrollTo(0, 0);
   }
   // No clock ticks are saved. An absolute deadline survives a suspended tab.
   // A late tick can display completion but must never silently record a workout.
@@ -506,11 +515,6 @@ export function useTraining() {
           if (prefs.auto && path === "move/" + live.id && !document.querySelector("dialog[open]")) mark(forMove(live.id)!, live.id, "completed");
         }
       } else if (foreground && after.second !== before.second) signals.signal("phase");
-    }
-    if (run && running && foreground) {
-      const before = runState(run, now),
-        after = runState(run, stamp);
-      if (!after.ms) signals.signal("finish"); else if (before.index !== after.index) signals.signal(after.phase.kind === "run" ? "phase" : "recovery");
     }
   });
   const active = !!live || running;
@@ -558,7 +562,10 @@ export function useTraining() {
     last,
     revisit,
     startRun,
-    toggleRun,
+    controlRun,
+    coach,
+    runScreen,
+    notify: setToast,
     endRun,
     toast,
     temporary

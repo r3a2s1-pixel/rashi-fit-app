@@ -42,10 +42,10 @@ function Recent({
     link: "summary/" + s.id,
     note: countDone(s) + " completed"
   })), ...app.runs.map(x => ({
-    title: "Running intervals",
+    title: x.detail?.plan.name || "Running intervals",
     at: x.completedAt,
     link: "run/" + x.id,
-    note: x.durationSeconds / 60 + " min"
+    note: x.durationSeconds % 60 ? formatClock(x.durationSeconds) : x.durationSeconds / 60 + " min"
   }))].sort((a, b) => b.at - a.at);
   if (!all.length) return <div className="empty"><HistoryIcon /><span>Finish a workout to see it here.</span></div>;
   return <div className="rows">
@@ -137,7 +137,7 @@ export function Home({
     <div className="quick">
       <h2>Quick start</h2>
       <Row kind="quickrow" icon={<Dumbbell strokeWidth={2.7} className="weight accent" />} title="Gym routines" onClick={() => app.go("gym")} />
-      {!showRun && <Row kind="quickrow" icon={<span className="blue"><Runner /></span>} title={run ? clock?.ms ? "Resume intervals" : "Review intervals" : "Running intervals"} note={!run && runShortcut !== "intervals" ? runShortcut.split("/")[1] + " min favorite" : undefined} onClick={() => app.go(run ? "intervals" : runShortcut)} />}
+      {!showRun && <Row kind="quickrow" icon={<span className="blue"><Runner /></span>} title={run ? clock?.ms ? "Resume intervals" : "Review intervals" : "Running intervals"} note={!run && runShortcut !== "intervals" ? runShortcut.startsWith("intervals/p-") ? favoriteTitle(runShortcut) : runShortcut.split("/")[1] + " min favorite" : undefined} onClick={() => app.go(run ? "intervals" : runShortcut)} />}
       {active && showRun && <Row kind="quickrow" title={"Resume " + r.title} icon={<Activity className="accent" />} onClick={() => app.resumeDraft(active)} />}
       {shortcuts.map(f => <FavoriteRow key={f} app={app} item={f} />)}
     </div>
@@ -160,7 +160,7 @@ export function Favorites({
     {app.prefs.favorites.map(key => <FavoriteRow app={app} key={key} item={key} edit />)}
     {!app.prefs.favorites.length && <div className="empty"><Star />Tap the star beside a routine, or open it to choose a single exercise.</div>}
     <h2 className="section">Choose a favorite</h2>
-    <Row title="Running intervals" note="Star a custom duration" icon={<span className="blue"><Runner /></span>} onClick={() => app.go("intervals")} />
+    <Row title="Running intervals" note="Build or favorite a running programme" icon={<span className="blue"><Runner /></span>} onClick={() => app.go("intervals")} />
     {routines.filter(r => !app.prefs.favorites.includes(r.path)).map(r => <div className="favorite" key={r.path}>
       <Row title={r.title} note={r.list.length + " exercises"} onClick={() => app.go(r.path)} />
       <StarButton app={app} item={r.path} />
@@ -181,6 +181,7 @@ export function History({
   end.setDate(end.getDate() + 7);
   const runs = app.runs.filter(r => r.completedAt >= +start && r.completedAt < +end);
   const sessions = app.records.filter(r => r.finished && countDone(r) > 0 && r.finished >= +start && r.finished < +end);
+  const intervalSeconds = runs.reduce((sum, r) => sum + r.durationSeconds, 0);
   const prior = app.runs.some(r => r.completedAt < +start) || app.records.some(r => r.finished && r.finished < +start);
   return <div className="tabpage">
     <h1 tabIndex={-1}>History</h1>
@@ -199,7 +200,7 @@ export function History({
       <div className="stats">
         <div><b>{sessions.length}</b>Gym</div>
         <div><b>{runs.length}</b>Intervals</div>
-        <div><b>{runs.reduce((a, b) => a + b.durationSeconds / 60, 0)}</b>Interval min</div>
+        <div><b>{intervalSeconds > 0 && intervalSeconds < 6 ? "<0.1" : Number((intervalSeconds / 60).toFixed(1))}</b>Interval min</div>
       </div>
     </div>
     {(app.drafts.length > 0 || app.run) && <h2 className="section">In progress</h2>}

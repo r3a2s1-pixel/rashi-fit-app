@@ -1,197 +1,173 @@
-import { useRef, useState } from "react";
-import { Check, ChevronLeft, Ellipsis, Pause, Play, Square, Volume2, VolumeX } from "lucide-react";
-import { makePhases, formatClock, type IntervalRecord, type TimerSession } from "./intervalTimer";
-import { localDate, localTime, runState, validMinutes } from "./workout";
-import { Back, Sheet, Sound, StarButton } from "./UI";
+import { useState } from "react";
+import { CheckCircle2, ChevronLeft, CircleCheck, Clock3, FastForward, Flag, Pause, Play, RotateCcw, Square, Star, Volume2, VolumeX } from "lucide-react";
+import { formatClock, legacyPlan, makeRecord, runSnapshot, type IntervalRecord, type TimerSession } from "./intervalTimer";
+import { localDate, localTime } from "./workout";
+import { matchingProgramme } from "./programmes";
+import { AudioSheet, displayTime, phaseNames, PhaseIcon, Timeline } from "./RunUI";
+import { SavePlan } from "./RunBuilder";
+import { Sheet } from "./UI";
 import type { Training } from "./useTraining";
+import s from "./Running.module.css";
 
-function Plan({
-  minutes
-}: {
-  minutes: number;
-}) {
-  const phases = makePhases(minutes);
-  const total = (kind: string) => phases.filter(x => x.kind === kind).reduce((a, x) => a + x.seconds, 0);
-  return <section className="plan">
-    <div className="totals">
-      <strong className="accent">{formatClock(total("run"))} running</strong>
-      <strong className="blue">{formatClock(total("recovery"))} recovery</strong>
-    </div>
-    <div className="timeline">
-      {phases.map(x => <span key={x.name} data-kind={x.kind} style={{
-        flex: x.seconds
-      }} />)}
-    </div>
-    {phases.map(x => <div className="phase" key={x.name} data-kind={x.kind}>
-      <span />
-      {x.name}
-      <small>{x.pace}</small>
-      <b>{formatClock(x.seconds)}</b>
-    </div>)}
-  </section>;
-}
+export { Setup } from "./RunBuilder";
 
-export function Setup({
-  app,
-  initial
-}: {
-  app: Training;
-  initial: string;
-}) {
-  const [duration, setDuration] = useState(validMinutes(+initial) ? initial : "15");
-  const [error, setError] = useState(false);
-  const [custom, setCustom] = useState(![10, 15, 20].includes(Number(initial)) && validMinutes(Number(initial)));
-  const input = useRef<HTMLInputElement>(null);
-  const minutes = Number(duration);
-  const valid = validMinutes(minutes) && /^\d+$/.test(duration);
+const ticks = Array.from({length: 60}, (_, i) =>
+  <path key={i} d={i%5 === 0 ? "M160 26v12" : "M160 26v6"} transform={"rotate("+i*6+" 160 160)"} />
+);
 
-  function choose(value: string) {
-    setDuration(value);
-    setError(false);
-  }
-  return <div className="page setup">
-    <header><Back app={app} />{valid && <StarButton app={app} item={"intervals/" + minutes} />}</header>
-    <h1 tabIndex={-1}>Running intervals</h1>
-    <form onSubmit={e => {
-      e.preventDefault();
-      if (valid) app.startRun(minutes); else {
-        setError(true);
-        input.current?.focus();
-      }
-    }}>
-      <div className="choices">
-        {[10, 15, 20].map(m => <button key={m} type="button" aria-pressed={!custom && minutes === m} onClick={() => {
-          setCustom(false);
-          choose(String(m));
-        }}>{m} min</button>)}
-        <label className={custom ? "manual" : ""}>
-          <input ref={input} aria-label="Custom duration in minutes" aria-invalid={error} placeholder="Custom" value={custom ? duration : ""} inputMode="numeric" onFocus={e => { if (!custom) { setCustom(true); choose(""); } e.target.select(); }} onChange={e => {
-            setCustom(true);
-            choose(e.currentTarget.value);
-          }} />
-          {custom && duration ? " min" : ""}
-        </label>
+function Dial({state}: {state:ReturnType<typeof runSnapshot>}) {
+  const {phase, playing, preparing, secondsLeft, phaseMs, index} = state;
+  const progress = 1 - phaseMs/(phase.seconds*1000);
+  const label = preparing ? "Get ready" : phaseNames[phase.kind];
+  return <div className={s.clockSpace}>
+    <div className={s.dial}>
+      <svg viewBox="0 0 320 320" aria-hidden="true">
+        <g className={s.ticks}>{ticks}</g>
+        <circle className={s.track} r="149" cx="160" cy="160" />
+        <g key={index}>
+          <circle className={s.arc} r="149" cx="160" cy="160" transform="rotate(-90 160 160)" pathLength="1" style={{strokeDashoffset:1-progress}}/>
+          <circle className={s.tip} cx="160" cy="11" r="6.5" style={{transform:"rotate("+progress*360+"deg)"}}/>
+        </g>
+      </svg>
+      <div className={s.inside}>
+        {playing ? <PhaseIcon kind={phase.kind} size={36}/> : <Pause fill="currentColor"/>}
+        <span role="status">{playing ? label : "Paused"}</span>
+        <strong role="timer" className={secondsLeft>=600?s.long:""}>{formatClock(secondsLeft)}</strong>
+        {!playing ? <small>{label}</small> : state.plan.legacyMinutes && !preparing ? <small>{phase.pace}</small> : null}
       </div>
-      {error && <p role="alert">Enter a whole number from 1 to 240.</p>}
-      {valid ? <Plan minutes={minutes} /> : <div className="empty">Choose a duration to see your training plan.</div>}
-      <div className="start-run">
-        <button className="primary" type="submit">
-          <Play fill="currentColor" size={18} />
-          {valid ? "Start " + minutes + (minutes === 1 ? " minute" : " minutes") : "Start intervals"}
-        </button>
-      </div>
-    </form>
-    <Sound app={app} />
+    </div>
   </div>;
 }
 
-const ticks = <g className="ticks">
-  {Array.from({ length: 120 }, (_, i) =>
-    <path key={i} d="M160 4 V16" transform={"rotate(" + i * 3 + " 160 160)"} />
-  )}
-</g>;
-
-export function ActiveRun({
-  app,
-  run
-}: {
-  app: Training;
-  run: TimerSession;
-}) {
-  const [sheet, setSheet] = useState<"end" | "settings" | null>(null);
-  const resumeAfter = useRef(false);
-  const state = runState(run, app.now);
-  const {
-    playing,
-    phase,
-    next,
-    secondsLeft,
-    ms
-  } = state;
+export function ActiveRun({app,run}:{app:Training;run:TimerSession}) {
+  const [sheet, setSheet] = useState<"end"|"audio"|null>(null);
+  const [resumeAfter,setResumeAfter] = useState(false);
+  const state = runSnapshot(run,app.now);
+  const {playing,phase,next,round,plan,preparing} = state;
+  const remaining = preparing ? state.totalMs : state.ms;
+  const progress = state.elapsedMs/(state.elapsedMs+remaining);
+  const remainingText = displayTime(Math.ceil(remaining/1000));
+  const elapsedText = displayTime(Math.floor(state.elapsedMs/1000));
+  const coach = app.coach;
   const close = () => setSheet(null);
-  const signals = app.signals;
-  const done = ms === 0;
-
+  const control = app.controlRun;
   function ask() {
-    resumeAfter.current = playing;
-    if (playing) app.toggleRun();
+    setResumeAfter(playing);
+    if (playing) control("pause");
     setSheet("end");
   }
-
   function keep() {
-    if (resumeAfter.current && !playing && !done) app.toggleRun();
+    if (resumeAfter && !playing) control("resume");
     close();
   }
-  const progress = 1 - secondsLeft / phase.seconds;
-  return <article className="active-run" data-kind={done ? "cool" : phase.kind}>
-    <header>
-      <button className="icon" aria-label="Back" onClick={() => app.back()}><ChevronLeft /></button>
-      <h1 tabIndex={-1}>Running intervals</h1>
-      <button className="icon" aria-label="Timer settings" onClick={() => setSheet("settings")}>
-        <Ellipsis />
+  if (state.done) return <Results app={app} record={makeRecord(run,run.deadline ?? app.now)} pending/>;
+  const warn = playing && (app.runScreen === "unavailable" || (coach.mode !== "silent" && !coach.ready && !preparing));
+  return <article className={s.live} data-tone={playing ? phase.kind : "paused"}>
+    <header className={s.nav}>
+      <button aria-label="Back" onClick={()=>app.back()}><ChevronLeft/></button>
+      <h1 tabIndex={-1}>{round ? "Round "+round+" of "+plan.rounds : plan.rounds+" "+(plan.rounds===1?"round":"rounds")}</h1>
+      <button aria-label="Audio settings" className={warn?s.warning:""} title={warn?"Check sound and screen settings":"Audio settings"} onClick={()=>setSheet("audio")}>
+        {coach.mode==="silent"?<VolumeX/>:<Volume2/>}
       </button>
     </header>
-    <div className="ring">
-      <svg key={phase.name} viewBox="0 0 320 320" aria-hidden="true">
-        {ticks}
-        <circle className="elapsed" cx="160" cy="160" r="150" pathLength="1" strokeDasharray={progress + " 1"} />
-        <circle className="dot" cx="160" cy="10" r="6" transform={"rotate(" + progress * 360 + " 160 160)"} />
-      </svg>
-      <div className="dial">
-        <span className="phase-label" role="status" aria-atomic="true">
-          <span key={phase.name}>{done ? "Timer ended" : phase.name + (playing ? "" : " · Paused")}</span>
-        </span>
-        <strong role="timer" className={secondsLeft >= 600 ? "long" : ""}>{formatClock(secondsLeft)}</strong>
-        <p>{done ? run.minutes + " min session" : phase.pace}</p>
+    <div className={s.totals}>
+      <div><b>{elapsedText}</b><span>Elapsed</span></div>
+      <div className={s.meter} role="progressbar" aria-label="Workout progress" aria-valuenow={Math.floor(progress*100)}>
+        <span style={{width:progress*100+"%"}}/>
       </div>
+      <div><b>{remainingText}</b><span>Remaining</span></div>
     </div>
-    <div className="remaining">
-      {done ? <strong>Did you finish this run?</strong> : <>
-        <strong>{next ? "Next · " + next.name + " · " + formatClock(next.seconds) : "Last phase"}</strong>
-        <small>{formatClock(Math.ceil(ms / 1000))} left · Phase {state.index + 1} of {makePhases(run.minutes).length}</small>
-      </>}
+    <Dial state={state}/>
+    <div className={s.next} data-tone={next?.kind ?? "cool"}>
+      {next ? <><small>Next</small><PhaseIcon kind={next.kind}/>{phaseNames[next.kind]} <b>{formatClock(next.seconds)}</b></> :
+        <><Flag size={22}/>Last interval</>}
     </div>
-    <div className="run-actions">
-      {done ? <><button className="primary" onClick={() => app.endRun(true)}><Check />Save workout</button><button className="danger" onClick={ask}>Discard</button></> : <>
-        <button className="audio" aria-label="Sound settings" onClick={() => setSheet("settings")}>
-          {signals.ready ? <Volume2 /> : <VolumeX />}
-          {!signals.enabled ? "Muted" : signals.ready ? "Ready" : "Sound"}
-        </button>
-        <button className="play" aria-label={playing ? "Pause" : "Resume"} onClick={app.toggleRun}>
-          {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
-        </button>
-        <button className="end" onClick={ask}><Square fill="currentColor" size={18} />End</button></>}
+    <div className={s.controls}>
+      <button aria-label="Restart interval" onClick={()=>control("restart")}><span><RotateCcw/></span>Restart</button>
+      <button aria-label="Remove 10 seconds" disabled={preparing || state.phaseMs<11000} onClick={()=>control("subtract")}><span>−10</span>Seconds</button>
+      <button aria-label="Add 10 seconds" disabled={preparing || phase.seconds>3589} onClick={()=>control("add")}><span>+10</span>Seconds</button>
+      <button aria-label="Skip interval" onClick={()=>control("skip")}><span><FastForward/></span>Skip</button>
     </div>
-    {sheet === "settings" && <Sheet title="Timer settings" close={close}><Sound app={app} /><Plan minutes={run.minutes} /></Sheet>}
-    {sheet === "end" && <Sheet title="Discard this run?" close={keep}>
-      <p>{done ? "The timer has ended." : "Your timer is paused."} Discarding removes this session without saving it to history.</p>
-      <button className="secondary" onClick={keep}>Keep session</button>
-      <button className="danger" onClick={() => app.endRun(false)}>Discard session</button>
+    <div className={s.foot}>
+      <button className={s.cta} onClick={()=>control(playing?"pause":"resume")}>
+        {playing?<Pause fill="currentColor"/>:<Play fill="currentColor"/>}{playing?"Pause":"Resume"}
+      </button>
+      <button className={s.outline+" "+s.end} aria-label="End workout" onClick={ask}><Square size={17} fill="currentColor"/>End</button>
+    </div>
+    {sheet==="audio" && <AudioSheet app={app} close={close}/>}
+    {sheet==="end" && <Sheet title="End workout?" close={keep}>
+      <p className="hint">The timer is paused. {state.elapsedMs ? "Save the time you’ve completed or discard this session." : "No workout time has been recorded yet."}</p>
+      <button className="secondary" onClick={keep}>{resumeAfter ? "Keep running":"Keep paused"}</button>
+      {state.elapsedMs>0 && <button className="primary" onClick={()=>app.endRun(true)}>End and save</button>}
+      <button className="danger" onClick={()=>app.endRun(false)}>Discard workout</button>
     </Sheet>}
   </article>;
 }
 
-export function RunSummary({
-  app,
-  record
-}: {
-  app: Training;
-  record: IntervalRecord;
-}) {
-  const min = record.durationSeconds / 60;
-  return <div className="page">
-    <Back app={app} to="history" />
-    <div className="finish"><Check size={36} /></div>
-    <h1 tabIndex={-1}>Intervals complete</h1>
-    <p className="subtitle">{localDate(record.completedAt)} · {localTime(record.completedAt)}</p>
-    <div className="section-title">
-      <h2>{min} {min === 1 ? "minute" : "minutes"} · {record.rounds} {record.rounds === 1 ? "round" : "rounds"}</h2>
-      <StarButton app={app} item={"intervals/" + min} />
+function Results({app,record,pending=false}:{app:Training;record:IntervalRecord;pending?:boolean}) {
+  const [panel,setPanel] = useState<"save"|"discard"|null>(null);
+  const detail = record.detail;
+  const plan = detail?.plan ?? legacyPlan(record.durationSeconds / 60);
+  const match = matchingProgramme(plan);
+  const key = plan.legacyMinutes ? "intervals/"+plan.legacyMinutes : match ? "intervals/"+match.id : "";
+  const starred = key !== "" && app.prefs.favorites.includes(key);
+  const complete = !detail || detail.percent === 100;
+  const close = ()=>setPanel(null);
+  const timed = (ms:number) => ms>0 && ms<1000 ? "<1 s" : displayTime(Math.round(ms/1000));
+  const empty = record.durationSeconds===0;
+  const repeat = () => {
+    if (pending) return app.endRun(true,true);
+    if (app.run) { app.notify("Finish your current intervals first."); return; }
+    app.go("intervals/r-"+record.id);
+  };
+  const easyMs = detail && detail.elapsedMs - detail.runMs - detail.recoveryMs;
+  const easyLabel = plan.warm && plan.cool ? "Warm-up + cool-down" : plan.warm ? "Warm-up" : "Cool-down";
+  const metrics = detail ? [
+    [<PhaseIcon key="run" kind="run"/>,"Run time",timed(detail.runMs),"run"],
+    [<PhaseIcon key="recovery" kind="recovery"/>,"Recovery",timed(detail.recoveryMs),"recovery"],
+    ...(easyMs ? [[<PhaseIcon key="warm" kind={plan.warm?"warm":"cool"}/>,easyLabel,timed(easyMs),plan.warm?"warm":"cool"] as const] : []),
+    [<PhaseIcon key="rounds" kind="rounds"/>,"Rounds completed",detail.roundsDone+" / "+plan.rounds,"rounds"],
+    [<FastForward key="skip" size={22}/>,"Intervals skipped",detail.skipped,""],
+    [<Pause key="pause" size={22}/>,"Paused",timed(detail.pausedMs),""],
+    [<CircleCheck key="complete" size={23}/>,"Completion",detail.percent+"%","cool"]
+  ] as const : null;
+  return <div className={s.root+" "+s.results} data-review={pending}>
+    <header className={s.nav}>
+      <button aria-label="Back" onClick={()=>app.back("history")}><ChevronLeft/></button>
+      <span>{pending ? "Review · Not yet saved" : localDate(record.completedAt)+" · "+localTime(record.completedAt)}</span>
+      <span/>
+    </header>
+    <div className={s.resultTop}>
+      {complete ? <CheckCircle2/> : <Clock3/>}
+      <h1 tabIndex={-1}>{complete?"Workout complete":"Workout summary"}</h1>
+      <strong>{detail?timed(detail.elapsedMs):displayTime(record.durationSeconds)}</strong>
+      <small>Active time · {plan.name}</small>
     </div>
-    <Plan minutes={min} />
-    <div className="actions">
-      <button className="secondary" onClick={() => app.go("intervals/" + min)}>Repeat plan</button>
-      <button className="primary" onClick={() => app.go("today")}>Today</button>
+    <Timeline plan={plan}/>
+    {metrics ? metrics.map(([icon,name,value,kind])=>
+      <div className={s.line} key={name} data-tone={kind}>{icon}<span>{name}</span><b>{value}</b></div>
+    ) : <p className="hint">{record.rounds} {record.rounds===1?"round":"rounds"} · This older session only recorded the total time and rounds. Tap the chart to see the original plan.</p>}
+    {panel==="discard" && <Sheet title="Discard workout?" close={close}>
+      <p className="hint">This session won’t appear in history.</p>
+      <button className="secondary" onClick={close}>Keep workout</button>
+      <button className="danger" onClick={()=>app.endRun(false)}>Discard workout</button>
+    </Sheet>}
+    {panel==="save" && <SavePlan plan={plan} title="Save as favourite" close={close} onSaved={row=>{app.favorite("intervals/"+row.id);close();}}/>}
+    <div className={s.resultBottom}>
+      {pending && <div className={s.review}>
+        <button className="danger" onClick={()=>setPanel("discard")}>Discard</button>
+        {!empty && <button className="link" onClick={repeat}><RotateCcw size={17}/>Save &amp; repeat</button>}
+      </div>}
+      <div className={s.foot}>
+        {pending ? empty ? <button className={s.cta} onClick={()=>app.endRun(false)}>Back to builder</button> :
+          <button className={s.cta} onClick={()=>app.endRun(true)}>Save workout</button> :
+          <button className={s.cta} onClick={repeat}><RotateCcw size={21}/>Repeat workout</button>}
+        <button aria-label={starred?"Remove from favourites":"Save as favourite"} aria-pressed={starred} className={s.outline+" "+s.favourite}
+          onClick={()=>key?app.favorite(key):setPanel("save")}><Star fill={starred?"currentColor":"none"}/><small>Favourite</small></button>
+      </div>
     </div>
   </div>;
+}
+export function RunSummary({app,record}:{app:Training;record:IntervalRecord}) {
+  return <Results app={app} record={record}/>;
 }
