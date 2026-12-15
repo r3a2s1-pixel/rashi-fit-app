@@ -1,24 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { storage } from "./storage.ts";
+import { alertKey, coachKey as key } from "./backupSettings.ts";
 import { runSnapshot, type TimerSession } from "./intervalTimer.ts";
+import { activate, deactivate, inactive, onDevice } from "./native";
 import { coachMode, runCue, startCue, type CoachMode, type CueFrame, type RunCue } from "./runCues.ts";
 
 export type { CoachMode } from "./runCues.ts";
 
-const key = "rashi-fit:run-coach";
 let temporary: CoachMode | undefined;
 
 function readMode() {
   if (temporary) return temporary;
-  try { return coachMode(localStorage.getItem(key), localStorage.getItem("rashi-fit:interval-alerts")); }
+  try { return coachMode(storage().getItem(key), storage().getItem(alertKey)); }
   catch { return "beep" as const; }
 }
 
 function saveMode(mode: CoachMode) {
   try {
-    if (localStorage.getItem(key) === mode && !temporary) return;
-    localStorage.setItem(key, mode);
+    if (storage().getItem(key) === mode && !temporary) return;
+    storage().setItem(key, mode);
     temporary = undefined;
   } catch { temporary = mode; }
   window.dispatchEvent(new Event(key));
@@ -67,7 +69,11 @@ function speak(text: string, report: (state: VoiceState) => void) {
   const synth = window.speechSynthesis;
   const line = new SpeechSynthesisUtterance(text);
   const voices = synth.getVoices().filter(v => /^en([-_]|$)/i.test(v.lang));
-  const voice = voices.find(v => v.localService && v.default) ?? voices.find(v => v.localService) ?? voices[0];
+  const voice = voices.find(v => v.localService && v.default) ?? voices.find(v => v.localService) ?? (onDevice ? undefined : voices[0]);
+  if (onDevice && !voice) {
+    report("failed");
+    return;
+  }
   if (voice) line.voice = voice;
   line.lang = voice?.lang ?? "en-US";
   let active = true;
@@ -169,7 +175,7 @@ export function useRunCoach(run: TimerSession | null, now: number) {
   const play = useCallback((cue: RunCue) => {
     silence();
     const selected = readMode();
-    if (document.hidden || selected === "silent") return;
+    if (inactive() || selected === "silent") return;
     let cancelVoice: (() => void) | undefined;
     let stopSound: (() => void) | undefined;
     let canceled = false;
@@ -222,7 +228,7 @@ export function useRunCoach(run: TimerSession | null, now: number) {
       reset();
       const context = audio.current;
       // WebKit can also report a non-standard "interrupted" state after a call.
-      if (!document.hidden && context && context.state !== "running" && context.state !== "closed") {
+      if (!inactive() && context && context.state !== "running" && context.state !== "closed") {
         void context.resume().catch(() => setAudioError(true));
       }
     }
@@ -234,12 +240,16 @@ export function useRunCoach(run: TimerSession | null, now: number) {
     window.addEventListener("pagehide", reset);
     window.addEventListener("pageshow", visibility);
     window.addEventListener("storage", changed);
+    window.addEventListener(activate, visibility);
+    window.addEventListener(deactivate, reset);
     return () => {
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("blur", reset);
       window.removeEventListener("pagehide", reset);
       window.removeEventListener("pageshow", visibility);
       window.removeEventListener("storage", changed);
+      window.removeEventListener(activate, visibility);
+      window.removeEventListener(deactivate, reset);
       reset();
       close();
     };
@@ -247,7 +257,7 @@ export function useRunCoach(run: TimerSession | null, now: number) {
 
   const tick = useEffectEvent(() => {
     const before = previous.current;
-    if (!run || document.hidden) {
+    if (!run || inactive()) {
       previous.current = null;
       if (before && !before.state.done) silence();
       return;

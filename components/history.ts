@@ -1,3 +1,5 @@
+import { storage } from "./storage.ts";
+import { backupSettings, readSetting } from "./backupSettings.ts";
 import { workoutData } from "../data/workoutData.ts";
 import type { GymSession } from "./gymSession.ts";
 import { HISTORY_PREFIX, planPhases, validPlan, type IntervalRecord } from "./intervalTimer.ts";
@@ -68,10 +70,10 @@ type Entry = GymSession | IntervalRecord;
 function load<T extends Entry>(prefix: string, parse: (value: unknown) => T | null, pending: Map<string, T>) {
   const records = new Map(pending);
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
+    for (let i = 0; i < storage().length; i++) {
+      const key = storage().key(i);
       if (!key?.startsWith(prefix)) continue;
-      const raw = localStorage.getItem(key);
+      const raw = storage().getItem(key);
       if (!raw) continue;
       try {
         const item = parse(JSON.parse(raw));
@@ -98,8 +100,8 @@ function persist<T extends Entry>(prefix: string, item: T | null, pending: Map<s
   try {
     const key = prefix + item.id;
     // Interval completions are immutable. Replaying an expired timer is idempotent.
-    const existing = prefix === HISTORY_PREFIX ? localStorage.getItem(key) : null;
-    if (existing === null) localStorage.setItem(key, JSON.stringify(item));
+    const existing = prefix === HISTORY_PREFIX ? storage().getItem(key) : null;
+    if (existing === null) storage().setItem(key, JSON.stringify(item));
     else if (runRecord(JSON.parse(existing))?.id !== item.id) {
       pending.set(item.id, item);
       return false;
@@ -126,14 +128,14 @@ export function discardSession(session: GymSession): boolean {
   const pending = pendingGym.get(session.id);
   if (pending && (pending.finished !== null || pending.updated > session.updated)) return false;
   let raw: string | null = null;
-  try { raw = localStorage.getItem(key); }
+  try { raw = storage().getItem(key); }
   catch { if (!pending) return false; } // This visit may only have in-memory progress.
   if (raw !== null) {
     try {
       // A second tab may have already finished this session.
       const stored = gymRecord(JSON.parse(raw));
       if (!stored || stored.id !== session.id || stored.finished !== null || stored.updated > session.updated) return false;
-      localStorage.removeItem(key);
+      storage().removeItem(key);
     } catch { return false; }
   }
   pendingGym.delete(session.id);
@@ -148,7 +150,9 @@ export function discardSession(session: GymSession): boolean {
 }
 
 export function backupHistory(): string {
-  return JSON.stringify({ app: "RashFit", version: 1, exportedAt: Date.now(), gym: readSessions(), runs: readRuns() });
+  // The original version 1 reader ignores this optional settings array.
+  return JSON.stringify({ app: "RashFit", version: 1, exportedAt: Date.now(),
+    gym: readSessions(), runs: readRuns(), settings: backupSettings() });
 }
 
 export function restoreHistory(raw: string): { added: number; skipped: number } {
@@ -163,11 +167,11 @@ export function restoreHistory(raw: string): { added: number; skipped: number } 
   let added = 0;
   let skipped = 0;
   function add(prefix: string, item: Entry | null, pending: ReadonlyMap<string, Entry>) {
-    if (!item || pending.has(item.id) || localStorage.getItem(prefix + item.id) !== null) {
+    if (!item || pending.has(item.id) || storage().getItem(prefix + item.id) !== null) {
       skipped++;
       return;
     }
-    localStorage.setItem(prefix + item.id, JSON.stringify(item));
+    storage().setItem(prefix + item.id, JSON.stringify(item));
     added++;
   }
 
@@ -187,6 +191,17 @@ export function restoreHistory(raw: string): { added: number; skipped: number } 
       add(GYM_PREFIX, record, pendingGym);
     }
     for (const item of data.runs) add(HISTORY_PREFIX, runRecord(item), pendingRuns);
+    if (Array.isArray(data.settings)) {
+      for (const item of data.settings) {
+        const entry = readSetting(item);
+        if (!entry || storage().getItem(entry.key) !== null) {
+          skipped++;
+          continue;
+        }
+        storage().setItem(entry.key, entry.value);
+        added++;
+      }
+    }
   } catch {
     throw new Error(`Restored ${added} before storage became unavailable. Check free space and retry the same file.`);
   }

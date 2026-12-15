@@ -29,10 +29,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" data-ios={process.env.NEXT_PUBLIC_RASHFIT_IOS === "1" || undefined}>
       <body>
         {children}
-        <OfflineRegistration />
+        {process.env.NEXT_PUBLIC_RASHFIT_IOS !== "1" && <OfflineRegistration />}
       </body>
     </html>
   );

@@ -151,6 +151,15 @@ async function retryShell() {
 }
 
 export function Offline() {
+  if (process.env.NEXT_PUBLIC_RASHFIT_IOS === "1") {
+    return <div className={styles.offline}>
+      <p role="status">Offline ready · All {exercises.length} exercises and illustrations are included.</p>
+    </div>;
+  }
+  return <WebOffline />;
+}
+
+function WebOffline() {
   const { status, saved } = useSyncExternalStore(subscribe, () => snapshot, () => initial);
   useEffect(() => {
     if (snapshot.status === "ready" || snapshot.status === "saved") void checkOffline();

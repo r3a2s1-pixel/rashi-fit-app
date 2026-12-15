@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {
+const nextConfig: NextConfig = process.env.NEXT_PUBLIC_RASHFIT_IOS === "1" ? {
+  output: "export",
+  images: { unoptimized: true },
+} : {
   allowedDevOrigins: ["192.168.2.85"],
   async headers() {
     return [

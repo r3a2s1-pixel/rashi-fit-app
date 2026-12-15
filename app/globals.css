@@ -28,6 +28,17 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+html[data-ios] {
+  overscroll-behavior: none;
+  scroll-padding-block: var(--top) var(--safe);
+}
+
+html[data-ios] :is(button, summary) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 body,h1,h2,p {
   margin: 0;
 }

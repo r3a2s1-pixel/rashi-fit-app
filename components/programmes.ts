@@ -1,15 +1,17 @@
+import { storage } from "./storage.ts";
 import { validPlan, type RunPlan } from "./intervalTimer.ts";
 
 export const defaults: RunPlan = { name: "Custom intervals", warm: 300, run: 120, recovery: 90, rounds: 5, cool: 300, finalRecovery: false };
 export type Programme = { id: string; plan: RunPlan };
 const prefix = "rashi-fit:programme:";
-const draftKey = "rashi-fit:run-builder";
+export const draftKey = "rashi-fit:run-builder";
 const isId = (id: string) => /^p-[a-zA-Z0-9_-]+$/.test(id);
+export const isProgrammeKey = (key: string) => key.startsWith(prefix) && isId(key.slice(prefix.length));
 
 export function programme(id: string): Programme | undefined {
   if (!isId(id)) return;
   try {
-    const plan = JSON.parse(localStorage.getItem(prefix + id) || "null");
+    const plan = JSON.parse(storage().getItem(prefix + id) || "null");
     if (validPlan(plan)) return { id, plan };
   } catch { /* A single damaged programme should not block the library. */ }
 }
@@ -17,8 +19,8 @@ export function programme(id: string): Programme | undefined {
 export function library() {
   const entries: Programme[] = [];
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
+    for (let i = 0; i < storage().length; i++) {
+      const key = storage().key(i);
       if (!key?.startsWith(prefix)) continue;
       const row = programme(key.slice(prefix.length));
       if (row) entries.push(row);
@@ -39,26 +41,26 @@ export function matchingProgramme(plan: RunPlan) {
 export function saveProgramme(id: string, plan: RunPlan) {
   if (!isId(id) || !validPlan(plan)) return false;
   try {
-    localStorage.setItem(prefix + id, JSON.stringify(plan));
+    storage().setItem(prefix + id, JSON.stringify(plan));
     return true;
   } catch { return false; }
 }
 
 export function deleteProgramme(id: string) {
   if (!isId(id)) return false;
-  try { localStorage.removeItem(prefix + id); return true; }
+  try { storage().removeItem(prefix + id); return true; }
   catch { return false; }
 }
 
 // The builder draft is separate from immutable snapshots in run history.
 export function rememberPlan(plan: RunPlan) {
-  try { localStorage.setItem(draftKey, JSON.stringify(plan)); }
+  try { storage().setItem(draftKey, JSON.stringify(plan)); }
   catch { /* The next session can still start with the defaults. */ }
 }
 
 export function lastPlan(): RunPlan {
   try {
-    const saved = JSON.parse(localStorage.getItem(draftKey) || "null");
+    const saved = JSON.parse(storage().getItem(draftKey) || "null");
     if (validPlan(saved)) return saved;
   } catch { /* Use defaults. */ }
   return defaults;

@@ -6,6 +6,8 @@ import { workoutData } from "../data/workoutData";
 import { countDone, favoriteTitle, findRoutine, firstMovePath, firstPending, forMove, holdState, localDate, localTime, routines, runState } from "./workout";
 import { formatClock } from "./intervalTimer";
 import { backupHistory, restoreHistory } from "./history";
+import { flushStorage } from "./storage";
+import { onDevice, saveNativeBackup } from "./native";
 import type { Training } from "./useTraining";
 import { Offline } from "./Offline";
 
@@ -222,8 +224,19 @@ export function Settings({
   const file = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState("");
 
-  function backup() {
-    const url = URL.createObjectURL(new Blob([backupHistory()], {
+  async function backup() {
+    const json = backupHistory();
+    if (onDevice) {
+      setStatus("");
+      try {
+        await saveNativeBackup(json);
+        setStatus("Backup saved.");
+      } catch {
+        setStatus("Backup not saved. Choose a location in Files to try again.");
+      }
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([json], {
       type: "application/json"
     }));
     const link = document.createElement("a");
@@ -238,11 +251,12 @@ export function Settings({
         added,
         skipped
       } = restoreHistory(await input.text());
+      await flushStorage();
       setStatus(added + " added · " + skipped + " duplicate or invalid records skipped.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Unable to restore history.");
     } finally {
-      app.refresh();
+      app.afterRestore();
     }
   }
   return <div className="page settings">
@@ -254,7 +268,7 @@ export function Settings({
     <h2 className="section">Offline workouts</h2>
     <Offline />
     <h2 className="section" tabIndex={-1} id="history-backup">Workout history</h2>
-    <p className="hint">Save workouts and unfinished routines before changing devices. Restore adds missing records only. Timers and preferences stay in this browser.</p>
+    <p className="hint">Back up workouts, unfinished routines, programmes and settings. Restore adds missing items only. Active timers stay on this device.</p>
     <Row title="Save backup" icon={<ArrowDownToLine />} onClick={backup} />
     <Row title="Restore from file" icon={<Upload />} onClick={() => file.current?.click()} />
     <input type="file" aria-label="History backup" ref={file} accept=".json,application/json" hidden onChange={e => {

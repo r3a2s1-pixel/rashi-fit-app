@@ -6,6 +6,9 @@ import { Home, Days, Favorites, History, Settings, Tabs } from "@/components/Hom
 import { Day, Move, RoutineList, Summary } from "@/components/Gym";
 import { ActiveRun, RunSummary, Setup } from "@/components/Running";
 import { forMove, routines } from "@/components/workout";
+import { useEffect, useState } from "react";
+import { prepareStorage } from "@/components/storage";
+import { observeApplication } from "@/components/native";
 
 function Screen({
   app
@@ -65,6 +68,18 @@ function Screen({
 }
 
 export default function Page() {
+  const [ready, setReady] = useState(process.env.NEXT_PUBLIC_RASHFIT_IOS !== "1");
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_RASHFIT_IOS !== "1") return;
+    let mounted = true;
+    const stop = observeApplication();
+    void prepareStorage().then(() => { if (mounted) setReady(true); });
+    return () => { mounted = false; stop(); };
+  }, []);
+  return ready ? <Workout /> : <main className="loading" role="status">RashFit</main>;
+}
+
+function Workout() {
   const app = useTraining();
   const tabs = ["today", "favorites", "history"].includes(app.path);
   if (!app.path) return <main className="loading" role="status">RashFit</main>;

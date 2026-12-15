@@ -19,6 +19,12 @@
 
 # production
 /build
+/dist/
+*.ipa
+*.p12
+*.mobileprovision
+*.p8
+*.key
 
 # misc
 .DS_Store

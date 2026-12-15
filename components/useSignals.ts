@@ -1,20 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { storage } from "./storage.ts";
+import { alertKey as ALERT_KEY } from "./backupSettings.ts";
+import { activate, deactivate, inactive, keepAwake, onDevice } from "./native";
 
-const ALERT_KEY = "rashi-fit:interval-alerts";
-const CHANGE_EVENT = "rashi-fit:sound-change";
+export const CHANGE_EVENT = "rashi-fit:sound-change";
 let temporary: boolean | undefined;
 
 function readPreference() {
   if (temporary !== undefined) return temporary;
-  try { return localStorage.getItem(ALERT_KEY) !== "off"; }
+  try { return storage().getItem(ALERT_KEY) !== "off"; }
   catch { return true; }
 }
 
 function savePreference(enabled: boolean) {
   try {
-    localStorage.setItem(ALERT_KEY, enabled ? "on" : "off");
+    storage().setItem(ALERT_KEY, enabled ? "on" : "off");
     temporary = undefined;
   } catch {
     // A private tab or full browser storage can still mute this visit.
@@ -72,6 +74,7 @@ export function useScreenLock(awake: boolean): Screen {
     let generation = 0;
     function release() {
       generation++;
+      if (onDevice) void keepAwake(false).catch(() => {});
       pending = false;
       const previous = lock;
       lock = undefined;
@@ -79,11 +82,16 @@ export function useScreenLock(awake: boolean): Screen {
       setState(disposed ? "requesting" : "idle");
     }
     async function acquire() {
-      if (disposed || document.hidden || pending || (lock && !lock.released)) return;
+      if (disposed || inactive() || pending || (lock && !lock.released)) return;
       const request = ++generation;
       pending = true;
       setState("requesting");
       try {
+        if (onDevice) {
+          await keepAwake(true);
+          if (request === generation) setState("awake");
+          return;
+        }
         if (!navigator.wakeLock) {
           setState("unavailable");
           return;
@@ -106,7 +114,7 @@ export function useScreenLock(awake: boolean): Screen {
       }
     }
     function visibility() {
-      if (document.hidden) release();
+      if (inactive()) release();
       else void acquire();
     }
     queueMicrotask(acquire);
@@ -114,6 +122,8 @@ export function useScreenLock(awake: boolean): Screen {
     window.addEventListener("pageshow", acquire);
     window.addEventListener("focus", acquire);
     window.addEventListener("pagehide", release);
+    window.addEventListener(activate, acquire);
+    window.addEventListener(deactivate, release);
     return () => {
       disposed = true;
       release();
@@ -121,6 +131,8 @@ export function useScreenLock(awake: boolean): Screen {
       window.removeEventListener("pageshow", acquire);
       window.removeEventListener("focus", acquire);
       window.removeEventListener("pagehide", release);
+      window.removeEventListener(activate, acquire);
+      window.removeEventListener(deactivate, release);
     };
   }, [awake]);
   return awake ? state : "idle";
@@ -180,7 +192,7 @@ export function useSignals(awake: boolean) {
 
   useEffect(() => {
     function recover() {
-      if (document.hidden) return silence();
+      if (inactive()) return silence();
       const context = audio.current;
       if (!context || !readPreference()) return;
       setRunning(context.state === "running");
@@ -192,17 +204,21 @@ export function useSignals(awake: boolean) {
     window.addEventListener("pageshow", recover);
     window.addEventListener("focus", recover);
     window.addEventListener("pagehide", silence);
+    window.addEventListener(activate, recover);
+    window.addEventListener(deactivate, silence);
     return () => {
       document.removeEventListener("visibilitychange", recover);
       window.removeEventListener("pageshow", recover);
       window.removeEventListener("focus", recover);
       window.removeEventListener("pagehide", silence);
+      window.removeEventListener(activate, recover);
+      window.removeEventListener(deactivate, silence);
       close();
     };
   }, [close, silence]);
 
   const signal = useCallback((cue: Cue) => {
-    if (!readPreference() || document.hidden) return;
+    if (!readPreference() || inactive()) return;
     if (cue !== "start") {
       try { navigator.vibrate?.(cue === "finish" ? [90, 80, 120] : 120); }
       catch { /* Vibration is optional and unavailable on iPhone. */ }

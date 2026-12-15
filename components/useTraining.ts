@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { storage, storageFailed, storageWarning } from "./storage.ts";
 import { discardSession, markExercise, newSession, readSessions, saveSession, type GymSession, type Mark } from "./gymSession";
 import { readRuns, saveRun } from "./history";
 import { ACTIVE_TIMER_KEY, makeRecord, readSession, startSession, changeRun, runSnapshot, type RunPlan, type IntervalRecord, type TimerSession } from "./intervalTimer";
 import { createHold, countDone, dose, draftOf, favoriteTitle, findRoutine, firstMovePath, forMove, holdState, idAt, pauseRun, readHold, runState, type Hold, type Routine } from "./workout";
-import { useSignals, useScreenLock } from "./useSignals";
+import { CHANGE_EVENT as soundChange, useSignals, useScreenLock } from "./useSignals";
 import { useRunCoach } from "./useRunCoach";
+import { activate, inactive } from "./native";
 import { rememberPlan } from "./programmes";
-const prefKey = "rashi-fit:preferences:1";
+import { prefKey, coachKey, alertKey } from "./backupSettings.ts";
+
 const holdKey = "rashi-fit:holds:1";
 const initialPrefs = {
   favorites: [] as string[],
@@ -22,7 +25,7 @@ const time = () => Date.now();
 
 function loadJSON(key: string) {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "null");
+    return JSON.parse(storage().getItem(key) ?? "null");
   } catch {
     return null;
   }
@@ -110,7 +113,7 @@ export function useTraining() {
     hold?: Hold;
   } | null>(null);
   const [toast, setToast] = useState("");
-  const [temporary, setTemporary] = useState(false);
+  const [temporary, setTemporary] = useState(storageFailed);
   const live = Object.values(holds).find(h => h.end !== null && h.end > now);
   const running = !!run && runState(run, now).playing;
   const signals = useSignals(!!live);
@@ -123,8 +126,15 @@ export function useTraining() {
     setRecords(readSessions());
     setRuns(readRuns());
   }
+  function afterRestore() {
+    refresh();
+    setPrefs(loadPrefs());
+    window.dispatchEvent(new Event(soundChange));
+    window.dispatchEvent(new Event(coachKey));
+  }
   useEffect(() => {
     function hydrate() {
+      if (storageFailed()) setTemporary(true);
       const sessions = readSessions();
       setRecords(sessions);
       setRuns(readRuns());
@@ -132,7 +142,7 @@ export function useTraining() {
       setHolds(loadHolds(sessions));
       setPrefs(loadPrefs());
       try {
-        setRun(readSession(localStorage.getItem(ACTIVE_TIMER_KEY)));
+        setRun(readSession(storage().getItem(ACTIVE_TIMER_KEY)));
       } catch {
         setTemporary(true);
       }
@@ -144,7 +154,7 @@ export function useTraining() {
       setNow(time());
     }
     function sync(e: StorageEvent) {
-      if (!e.key || e.key.startsWith("rashi-fit:") && e.key !== "rashi-fit:interval-alerts") hydrate();
+      if (!e.key || e.key.startsWith("rashi-fit:") && e.key !== alertKey) hydrate();
     }
     function restore(e: PageTransitionEvent) {
       if (e.persisted) {
@@ -156,12 +166,15 @@ export function useTraining() {
       hydrate();
       route();
     });
+    function reportWarning() { setTemporary(true); }
+    window.addEventListener(storageWarning, reportWarning);
     window.addEventListener("storage", sync);
     window.addEventListener("pageshow", restore);
     window.addEventListener("hashchange", route);
     window.addEventListener("popstate", route);
     return () => {
       cancelAnimationFrame(id);
+      window.removeEventListener(storageWarning, reportWarning);
       window.removeEventListener("storage", sync);
       window.removeEventListener("pageshow", restore);
       window.removeEventListener("hashchange", route);
@@ -199,7 +212,7 @@ export function useTraining() {
 
   function put(key: string, value: unknown) {
     try {
-      if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value));
+      if (value === null) storage().removeItem(key); else storage().setItem(key, JSON.stringify(value));
     } catch {
       setTemporary(true);
     }
@@ -505,7 +518,7 @@ export function useTraining() {
   const tick = useEffectEvent((returned: boolean) => {
     const stamp = time();
     setNow(stamp);
-    const foreground = !returned && !document.hidden && stamp - now < 1800;
+    const foreground = !returned && !inactive() && stamp - now < 1800;
     if (live) {
       const before = holdState(live, now),
         after = holdState(live, stamp);
@@ -524,11 +537,13 @@ export function useTraining() {
     document.addEventListener("visibilitychange", onChange);
     window.addEventListener("pageshow", onChange);
     window.addEventListener("focus", onChange);
+    window.addEventListener(activate, onChange);
     return () => {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onChange);
       window.removeEventListener("pageshow", onChange);
       window.removeEventListener("focus", onChange);
+      window.removeEventListener(activate, onChange);
     };
   }, [active]);
   return {
@@ -550,7 +565,7 @@ export function useTraining() {
     changePrefs,
     favorite,
     quick,
-    refresh,
+    afterRestore,
     discard,
     startRoutine,
     openMove,
